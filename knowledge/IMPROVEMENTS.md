@@ -42,7 +42,7 @@ The field says `MIT`, which matches the global rule for code. The repository lic
 - HSA Letter 2261. Evidence: the development copy and its folder name. Missing: the holding institution and its terms. Inference: HSA stands for the Hugo Schuchardt Archiv, which the context placeholder in the i18n files also names. The sample description says "Handwritten letter" and "German/French", the image shows a typewritten French circular.
 - Arabic Historical Magazines. Evidence: loaded at runtime from the Internet Archive item `Historical-magazines`. Missing: the rights statement of the item, which was not retrievable in this pass.
 
-Recommendation: fill `rights` per sample, and for each sample without a usable permission decide between replacing it with a scan under an open licence and removing it.
+Decision of the operator, 18 November 2026: the demo samples may be used. The samples stay in the demo. The decision records no terms of use per image, so `rights` in `docs/samples/index.json` stays "Not documented in the repository" until such terms are supplied.
 
 ## Not Implementing
 
