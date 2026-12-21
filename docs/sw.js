@@ -4,7 +4,7 @@
  */
 
 // Bumping the version makes browsers install this worker and drop the old cache.
-const CACHE_VERSION = 'coocr-v8';
+const CACHE_VERSION = 'coocr-v9';
 
 // Static assets to cache on install
 const STATIC_ASSETS = [
@@ -34,6 +34,9 @@ const STATIC_ASSETS = [
     // JavaScript - Services
     './js/services/storage.js',
     './js/services/llm.js',
+    './js/services/llm-prompts.js',
+    './js/services/llm-providers.js',
+    './config/instance.json',
     './js/services/export.js',
     './js/services/validation.js',
     './js/services/samples.js',

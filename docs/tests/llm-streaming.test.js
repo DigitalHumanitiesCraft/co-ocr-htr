@@ -383,6 +383,17 @@ describe('Ollama Stream Parser (_parseOllamaStream)', () => {
     });
 });
 
+describe('Gemini SSE MAX_TOKENS guard', () => {
+    it('should throw when stream ends with MAX_TOKENS and only thought parts', async () => {
+        const sse = [
+            'data: {"candidates":[{"content":{"parts":[{"thought":true,"text":"reasoning only"}]},"finishReason":"MAX_TOKENS"}]}\n\n'
+        ];
+        const stream = createStream(sse);
+        await expect(llmService._parseGeminiSSE(stream, () => {}))
+            .rejects.toThrow(/maxOutputTokens/);
+    });
+});
+
 // ============================================
 // _supportsThinking Tests
 // ============================================

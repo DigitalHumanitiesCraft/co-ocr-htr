@@ -9,6 +9,18 @@
 
 import { normalizeMarkers } from '../utils/textFormatting.js';
 import { t } from './i18n.js';
+import {
+  TRANSCRIPTION_PROMPT_BASE,
+  DESCRIPTION_PROMPT_BASE,
+  VALID_ISSUE_TYPES,
+  ISSUE_TYPES,
+  buildTranscriptionPrompt,
+  buildDescriptionPrompt,
+  buildPaleographicReviewPrompt,
+  buildPhilologicalReviewPrompt,
+  buildValidationPrompt
+} from './llm-prompts.js';
+import { PROVIDERS } from './llm-providers.js';
 
 
 // ============================================
@@ -50,440 +62,7 @@ function isStreamSpecificFailure(error) {
   return !/failed to fetch|networkerror|load failed|network/i.test(error?.message || '');
 }
 
-// ============================================
-// Prompts
-// ============================================
-
-/**
- * Core default for Stage 1 (generic, domain-agnostic).
- */
-const TRANSCRIPTION_PROMPT_BASE = `You are an expert in diplomatic transcription of historical handwritten documents.
-
-TASK:
-- Produce a faithful, conservative transcription from the manuscript image.
-
-RULES:
-- Preserve line breaks exactly as they appear in the image.
-- Preserve original spelling and punctuation (no modernization).
-- Keep abbreviations as written (do not expand).
-- Mark uncertain readings with [?].
-- Mark unreadable spans with [illegible].
-- Never invent missing text.
-
-{context_block}
-{script_hints}
-
-OUTPUT:
-- Return only the transcription text (no commentary, no JSON).`;
-
-/**
- * Build script-specific transcription hints based on structured context.
- * Returns empty string if no relevant context is available.
- * @param {object} [structuredContext] - Structured context from state
- * @returns {string} Script-specific rules block
- */
-function buildScriptHints(structuredContext) {
-    if (!structuredContext?.scriptType) return '';
-    const hints = [];
-    const script = structuredContext.scriptType;
-
-    // Script-specific paleographic warnings
-    if (script === 'textura' || script === 'bastarda') {
-        hints.push('- CRITICAL: This script uses minim-heavy letterforms. Pay close attention to n/u/m/in/iu/ni disambiguation');
-        hints.push('- Watch for long-s (similar to f) and round-s distinctions');
-    }
-    if (script === 'cursiva' || script === 'bastarda' || script === 'kurrent') {
-        hints.push('- Watch for c/t and e/r confusions common in cursive hands');
-    }
-    if (script === 'kurrent') {
-        hints.push('- This is Kurrent/Suetterlin script: watch for e/n, h/y, f/s, and u/ue letter confusions');
-    }
-    if (script === 'insular' || script === 'uncial') {
-        hints.push('- Watch for insular/uncial letterforms: d/cl, r/s, and distinct letter shapes');
-    }
-    if (script === 'carolingian') {
-        hints.push('- Caroline minuscule: generally clear but watch for tironian et, ampersands, and abbreviation marks');
-    }
-
-    return hints.length > 0 ? '\n' + hints.join('\n') : '';
-}
-
-function replaceToken(text, token, value) {
-  return String(text || '').split(token).join(value);
-}
-
-function applyTokenOrAppend(template, token, value) {
-  const prompt = String(template || '').trim();
-  const injected = String(value || '').trim();
-
-  if (prompt.includes(token)) {
-    return replaceToken(prompt, token, injected);
-  }
-  if (!injected) {
-    return prompt;
-  }
-  return `${prompt}\n\n${injected}`;
-}
-
-function stripPromptPlaceholders(template) {
-  return String(template || '')
-    .replace(/\{context_block\}/g, '')
-    .replace(/\{script_hints\}/g, '')
-    .replace(/\{text\}/g, '')
-    .replace(/\{context\}/g, '')
-    .replace(/\{previous_issues\}/g, '')
-    .trim();
-}
-
-/**
- * Build the full transcription prompt, optionally enhanced with context.
- * @param {string} contextDescription - Additional context from the expert
- * @param {object} [structuredContext] - Structured context for script hints
- * @returns {string} The complete prompt
- */
-function buildTranscriptionPrompt(contextDescription = '', structuredContext = null) {
-    const baseTemplate = TRANSCRIPTION_PROMPT_BASE;
-    const contextBlock = contextDescription
-      ? `DOCUMENT CONTEXT:\n${contextDescription}`
-      : '';
-
-    const scriptHints = buildScriptHints(structuredContext).trim();
-    const scriptHintsBlock = scriptHints ? `SCRIPT-SPECIFIC HINTS:\n${scriptHints}` : '';
-
-    let prompt = applyTokenOrAppend(baseTemplate, '{context_block}', contextBlock);
-    prompt = applyTokenOrAppend(prompt, '{script_hints}', scriptHintsBlock);
-
-    return stripPromptPlaceholders(prompt);
-}
-
-/**
- * Default description prompt for illuminated initials analysis
- */
-const DESCRIPTION_PROMPT_BASE = `You are an expert in medieval manuscript studies and art history.
-
-Task: Analyze and describe the illuminated initials and decorative elements in this manuscript page.
-
-Focus on:
-1. Historiated Initials: Letter forms containing biblical scenes or narrative imagery
-2. Decorative Elements: Colors (gold, lapis, vermillion), borders, flourishes
-3. Iconography: Biblical scenes, saints, symbols, gestures
-4. Style & Period: Artistic style indicators (Romanesque, Gothic, Renaissance)
-5. Technical Details: Gilding techniques, pigments, marginalia
-
-Format your response with clear sections for initials, iconography, artistic style, and technical observations.
-
-Be specific, scholarly, and note uncertainties. Use Latin terms where appropriate.`;
-
-/**
- * Build description prompt - uses default or custom prompt
- * @param {string} customPrompt - Optional custom prompt from user
- * @returns {string} The complete description prompt
- */
-function buildDescriptionPrompt(customPrompt = '') {
-    return customPrompt.trim() || DESCRIPTION_PROMPT_BASE;
-}
-
-/**
- * Valid issue type identifiers for structured validation results.
- * Used by _normalizeIssueType() and contract enforcement.
- */
-const VALID_ISSUE_TYPES = [
-  'spelling', 'accent', 'abbreviation', 'illegible',
-  'ocr_artifact', 'historical', 'structural', 'plausibility'
-];
-
-/**
- * Issue types for structured validation results
- * Labels kept in German for UI display consistency
- */
-const ISSUE_TYPES = {
-  spelling: { name: 'Spelling', color: 'warning', description: 'Orthographic error' },
-  accent: { name: 'Accent', color: 'warning', description: 'Incorrect accent/diacritics' },
-  abbreviation: { name: 'Abbreviation', color: 'info', description: 'Check abbreviation expansion' },
-  illegible: { name: 'Illegible', color: 'error', description: 'Cannot be deciphered' },
-  ocr_artifact: { name: 'OCR Artifact', color: 'error', description: 'Technical OCR error' },
-  historical: { name: 'Historical', color: 'info', description: 'Historical spelling (correct)' },
-  structural: { name: 'Structural', color: 'warning', description: 'Layout or structure error' },
-  plausibility: { name: 'Plausibility', color: 'warning', description: 'Content questionable' }
-};
-
-/**
- * Common issue type instruction for all prompts
- */
-const ISSUE_TYPE_INSTRUCTION = `
-For each issue found, classify it with one of the following types:
-- "spelling": Spelling error (e.g., transposed letters)
-- "accent": Accent/diacritics error (e.g., é instead of è)
-- "abbreviation": Abbreviation unclear or incorrectly expanded
-- "illegible": Passage not readable or unclearly transcribed
-- "ocr_artifact": Technical OCR error (e.g., special character instead of letter)
-- "historical": Historical spelling (not an error, but unusual for modern readers)
-- "structural": Structural error (column break, table error)
-- "plausibility": Content questionable (unrealistic values, anachronisms)
-`;
-
-/**
- * Default validation prompt - comprehensive check covering all aspects
- */
-const DEFAULT_VALIDATION_PROMPT = `Analyze the following transcription from a historical document:
-
-{text}
-
-Check for potential issues in these areas:
-
-1. PALEOGRAPHIC: Letter confusion (n/u, c/e, i/j, f/s), ligatures, abbreviation marks
-2. SPELLING & ACCENTS: Orthographic errors, missing or wrong diacritics
-3. STRUCTURAL: Table/column errors, broken lines, layout issues (if applicable)
-4. PLAUSIBILITY: Unrealistic values, anachronisms, implausible names/dates
-
-Rate the overall transcription quality:
-- "confident": No significant issues found
-- "likely": Minor issues that expert should verify
-- "uncertain": Multiple problems requiring correction
-${ISSUE_TYPE_INSTRUCTION}
-Respond ONLY with valid JSON in this exact format:
-{
-  "confidence": "confident|likely|uncertain",
-  "summary": "Brief assessment in 1-2 sentences",
-  "issues": [
-    {"line": 1, "text": "problematic text", "type": "spelling|accent|abbreviation|illegible|ocr_artifact|historical|structural|plausibility", "suggestion": "correction", "explanation": "why this is an issue"}
-  ]
-}
-
-If no issues found, return empty issues array. Be specific about line numbers.`;
-
-// ============================================
-// Post-Processing Prompts (Stage 2 + Stage 3)
-// ============================================
-
-/**
- * Stage 2 default prompt (generic, domain-agnostic).
- */
-const PALEOGRAPHIC_REVIEW_PROMPT = `You are a paleographic review specialist.
-
-TASK:
-- Identify likely reading errors caused by letterform confusion.
-
-TRANSCRIPTION:
-{text}
-
-{context}
-
-RULES:
-- Focus on script/letterform reading issues only.
-- Do not perform broad linguistic rewriting.
-- Anchor each issue to an exact fragment.
-- Suggest only single-line replacements.
-- Be conservative and evidence-based.
-${ISSUE_TYPE_INSTRUCTION}
-Respond ONLY with valid JSON:
-{
-  "confidence": "confident|likely|uncertain",
-  "reasoning": "Brief paleographic assessment",
-  "issues": [
-    {
-      "line": 1,
-      "text": "fragment from transcription",
-      "suggestion": "corrected fragment",
-      "type": "spelling|abbreviation|illegible|ocr_artifact",
-      "explanation": "concise rationale",
-      "alternatives": ["optional alternative reading"],
-      "stage": "paleographic",
-      "score": 0.85
-    }
-  ]
-}`;
-
-/**
- * Stage 3 default prompt (generic, domain-agnostic).
- */
-const PHILOLOGICAL_REVIEW_PROMPT = `You are a philological review specialist.
-
-TASK:
-- Identify linguistic/contextual plausibility issues that remain after paleographic review.
-
-TRANSCRIPTION:
-{text}
-
-{context}
-
-{previous_issues}
-
-RULES:
-- Focus on morphology/syntax/formula plausibility.
-- Do not over-correct valid historical variation.
-- Do not repeat issues from previous stage.
-- Anchor each issue to an exact fragment.
-- Suggest only single-line replacements.
-${ISSUE_TYPE_INSTRUCTION}
-Respond ONLY with valid JSON:
-{
-  "confidence": "confident|likely|uncertain",
-  "reasoning": "Brief philological assessment",
-  "issues": [
-    {
-      "line": 1,
-      "text": "fragment from transcription",
-      "suggestion": "corrected fragment",
-      "type": "spelling|plausibility|abbreviation|historical",
-      "explanation": "concise rationale",
-      "stage": "philological",
-      "score": 0.80
-    }
-  ]
-}`;
-
-/**
- * Build paleographic review prompt (Stage 2)
- * @param {string} text - Transcription text to review
- * @param {string} contextDescription - Document context string
- * @returns {string} Complete prompt
- */
-function buildPaleographicReviewPrompt(text, contextDescription = '') {
-    const baseTemplate = PALEOGRAPHIC_REVIEW_PROMPT;
-    const contextBlock = contextDescription
-        ? `DOCUMENT CONTEXT:\n${contextDescription}`
-        : 'No additional context provided.';
-
-    let prompt = applyTokenOrAppend(baseTemplate, '{text}', text || '');
-    prompt = applyTokenOrAppend(prompt, '{context}', contextBlock);
-    return stripPromptPlaceholders(prompt);
-}
-
-/**
- * Build philological review prompt (Stage 3)
- * @param {string} text - Transcription text to review
- * @param {string} contextDescription - Document context string
- * @param {Array} previousIssues - Issues from Stage 2 (to avoid duplicates)
- * @returns {string} Complete prompt
- */
-function buildPhilologicalReviewPrompt(text, contextDescription = '', previousIssues = []) {
-    const baseTemplate = PHILOLOGICAL_REVIEW_PROMPT;
-    const contextBlock = contextDescription
-        ? `DOCUMENT CONTEXT:\n${contextDescription}`
-        : 'No additional context provided.';
-    const issuesBlock = previousIssues.length > 0
-        ? `PREVIOUS ISSUES (already flagged, do NOT repeat):\n${previousIssues.map(i => `- Line ${i.line}: "${i.text}" -> "${i.suggestion}" (${i.type})`).join('\n')}`
-        : 'No previous issues flagged.';
-
-    let prompt = applyTokenOrAppend(baseTemplate, '{text}', text || '');
-    prompt = applyTokenOrAppend(prompt, '{context}', contextBlock);
-    prompt = applyTokenOrAppend(prompt, '{previous_issues}', issuesBlock);
-    return stripPromptPlaceholders(prompt);
-}
-
-/**
- * Build validation prompt - uses default or custom prompt
- * @param {string} text - The transcription text to validate
- * @param {string} customPrompt - Optional custom prompt from user
- * @returns {string} The complete validation prompt
- */
-function buildValidationPrompt(text, customPrompt = '') {
-    const basePrompt = customPrompt.trim() || DEFAULT_VALIDATION_PROMPT;
-    return applyTokenOrAppend(basePrompt, '{text}', text || '');
-}
-
-// ============================================
-// Provider Configurations
-// ============================================
-
-/**
- * Provider configurations
- *
- * NOTE: Model lists change frequently. Use "Custom model..." to enter
- * any model ID not listed here. Check provider docs for current models:
- * - Gemini: https://ai.google.dev/models
- * - OpenAI: https://platform.openai.com/docs/models
- * - Anthropic: https://docs.anthropic.com/en/docs/models
- * - Ollama: https://ollama.com/library
- */
-const PROVIDERS = {
-  gemini: {
-    name: 'Google Gemini',
-    endpoint: 'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
-    defaultModel: 'gemini-3-flash-preview',
-    models: [
-      { id: 'gemini-3-flash-preview', name: 'Gemini 3 Flash (fast)', recommended: true },
-      { id: 'gemini-3-pro-preview', name: 'Gemini 3 Pro (best quality)' },
-      { id: 'custom', name: 'Custom model...', hint: 'Any Gemini model ID' }
-    ],
-    authType: 'query',
-    supportsVision: true,
-    apiKeyUrl: 'https://aistudio.google.com/apikey',
-    apiKeyPlaceholder: 'AIza...'
-  },
-  openai: {
-    name: 'OpenAI',
-    endpoint: 'https://api.openai.com/v1/chat/completions',
-    defaultModel: 'gpt-5.2',
-    models: [
-      { id: 'gpt-5.2', name: 'GPT-5.2 (Recommended)', recommended: true },
-      { id: 'gpt-5.2-mini', name: 'GPT-5.2 Mini (faster)' },
-      { id: 'custom', name: 'Custom model...', hint: 'Any OpenAI model ID' }
-    ],
-    authType: 'bearer',
-    supportsVision: true,
-    apiKeyUrl: 'https://platform.openai.com/api-keys',
-    apiKeyPlaceholder: 'sk-...'
-  },
-  anthropic: {
-    name: 'Anthropic Claude',
-    endpoint: 'https://api.anthropic.com/v1/messages',
-    defaultModel: 'claude-sonnet-5-5',
-    models: [
-      { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5 (Recommended)', recommended: true },
-      { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5 (faster)' },
-      { id: 'claude-opus-5-5', name: 'Claude Opus 5.5 (best quality)' },
-      { id: 'custom', name: 'Custom model...', hint: 'e.g. claude-sonnet-*' }
-    ],
-    authType: 'header',
-    supportsVision: true,
-    apiKeyUrl: 'https://console.anthropic.com/settings/keys',
-    apiKeyPlaceholder: 'sk-ant-...'
-  },
-  mistral: {
-    name: 'Mistral',
-    endpoint: 'https://api.mistral.ai/v1/ocr',
-    defaultModel: 'mistral-ocr-latest',
-    models: [
-      { id: 'mistral-ocr-latest', name: 'Mistral OCR (Recommended)', recommended: true },
-      { id: 'custom', name: 'Custom model...', hint: 'Any Mistral OCR model ID' }
-    ],
-    authType: 'bearer',
-    supportsVision: true,
-    apiKeyUrl: 'https://console.mistral.ai/api-keys',
-    apiKeyPlaceholder: 'mi-...'
-  },
-  'azure-mistral': {
-    name: 'Mistral OCR (Azure)',
-    endpoint: '',
-    defaultModel: 'mistral-ocr-latest',
-    models: [
-      { id: 'mistral-ocr-latest', name: 'Mistral OCR (Recommended)', recommended: true },
-      { id: 'custom', name: 'Custom model...', hint: 'Azure deployment model ID' }
-    ],
-    authType: 'api-key',
-    requiresEndpoint: true,
-    supportsVision: true,
-    apiKeyUrl: null,
-    apiKeyPlaceholder: 'Azure API key...'
-  },
-  ollama: {
-    name: 'Ollama (local)',
-    endpoint: 'http://localhost:11434/api/generate',
-    defaultModel: 'deepseek-ocr',
-    models: [
-      { id: 'deepseek-ocr', name: 'DeepSeek-OCR (Recommended)', recommended: true },
-      { id: 'llava', name: 'LLaVA' },
-      { id: 'llama3.2-vision', name: 'Llama 3.2 Vision' },
-      { id: 'custom', name: 'Custom model...', hint: 'ollama list shows installed models' }
-    ],
-    authType: 'none',
-    supportsVision: true,
-    apiKeyUrl: null,
-    apiKeyPlaceholder: null
-  }
-};
+// Prompts live in ./llm-prompts.js and provider definitions in ./llm-providers.js.
 
 // ============================================
 // LLM Service Class
@@ -1130,7 +709,8 @@ class LLMService {
         // Gemini 3: Temperature should be 1.0 for best results
         // Lower values can cause unexpected behavior
         temperature: 1.0,
-        maxOutputTokens: 8192
+        // Thinking and answer tokens share maxOutputTokens; 8192 starved the answer
+        maxOutputTokens: 32768
       }
     };
 
@@ -1165,11 +745,17 @@ class LLMService {
     }
 
     const data = await response.json();
+    const candidate = data.candidates?.[0];
     // When thinking is enabled, response contains both thinking parts (thought:true)
-    // and text parts. Find the first non-thinking part for the actual response.
-    const responseParts = data.candidates?.[0]?.content?.parts || [];
-    const textPart = responseParts.find(p => !p.thought) || responseParts[0] || {};
-    const text = textPart.text || '';
+    // and text parts. Never fall back to a thought part as the answer.
+    const responseParts = candidate?.content?.parts || [];
+    const text = responseParts
+      .filter(p => p.text !== undefined && p.thought !== true)
+      .map(p => p.text)
+      .join('');
+    if (!text.trim() && candidate?.finishReason === 'MAX_TOKENS') {
+      throw new LLMError('empty', 'Gemini reached maxOutputTokens during reasoning without producing an answer.');
+    }
     console.log(`[Gemini] Response OK, length=${text.length} chars`);
     return text;
   }
@@ -1201,7 +787,7 @@ class LLMService {
       contents: [{ parts }],
       generationConfig: {
         temperature: 1.0,
-        maxOutputTokens: 8192
+        maxOutputTokens: 32768
       }
     };
 
@@ -1238,6 +824,7 @@ class LLMService {
     const decoder = new TextDecoder();
     let fullText = '';
     let buffer = '';
+    let finishReason = null;
 
     try {
       while (true) {
@@ -1258,7 +845,11 @@ class LLMService {
 
           try {
             const chunk = JSON.parse(jsonStr);
-            const parts = chunk.candidates?.[0]?.content?.parts || [];
+            const candidate = chunk.candidates?.[0];
+            if (candidate?.finishReason) {
+              finishReason = candidate.finishReason;
+            }
+            const parts = candidate?.content?.parts || [];
 
             for (const part of parts) {
               if (part.thought === true && onThinkingChunk) {
@@ -1276,6 +867,10 @@ class LLMService {
       }
     } finally {
       reader.releaseLock();
+    }
+
+    if (!fullText.trim() && finishReason === 'MAX_TOKENS') {
+      throw new LLMError('empty', 'Gemini reached maxOutputTokens during reasoning without producing an answer.');
     }
 
     return fullText;

@@ -89,6 +89,20 @@ async function loadLocalConfig() {
 async function initApp() {
     console.log('coOCR/HTR: Initializing...');
 
+    // Apply optional instance configuration (allows forks to toggle domain features without code edits)
+    try {
+        const res = await fetch('./config/instance.json');
+        if (res.ok) {
+            const instanceCfg = await res.json();
+            if (instanceCfg?.features?.describe === false) {
+                const btnDescribe = document.getElementById('btnDescribe');
+                if (btnDescribe) btnDescribe.hidden = true;
+            }
+        }
+    } catch {
+        // Optional config; fall back to defaults
+    }
+
     // Initialize i18n (loads dictionary, translates DOM)
     await i18n.init();
     initLanguageSwitcher();

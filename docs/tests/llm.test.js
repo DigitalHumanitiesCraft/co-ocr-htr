@@ -627,6 +627,21 @@ describe('LLMService', () => {
       expect(error).toBeInstanceOf(LLMError);
       expect(error.type).toBe('empty');
     });
+
+    it('should never return a Gemini thought part as transcription and throw on MAX_TOKENS without answer', async () => {
+      globalThis.fetch = vi.fn(async () =>
+        respond(200, JSON.stringify({
+          candidates: [{
+            finishReason: 'MAX_TOKENS',
+            content: { parts: [{ thought: true, text: 'Internal chain of thought...' }] }
+          }]
+        })));
+
+      const error = await service.transcribe('img').catch(e => e);
+      expect(error).toBeInstanceOf(LLMError);
+      expect(error.type).toBe('empty');
+      expect(error.message).toContain('maxOutputTokens');
+    });
   });
 });
 

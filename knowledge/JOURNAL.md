@@ -1300,6 +1300,7 @@ Following a full code review, the remaining technical backlog items and code-rev
 - i18n and tests: translated remaining strings in `components/transcription.js`, `components/thinking.js`, `services/llm.js` (`_handleError`) and `services/validation.js` (`VALIDATION_RULES`), exported `I18nService` and switched `docs/tests/i18n.test.js` from a duplicated test class to the real module.
 - Anthropic model list: updated `docs/index.html` and `docs/js/services/llm.js` to `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-opus-5-5` (live test call with a real key pending operator execution).
 - Deployment and CI: added `Containerfile`, `DEPLOYMENT.md` and `.github/workflows/ci.yml` running ESLint and Vitest.
+- Gemini reasoning-leak fix and reuse hardening: raised Gemini `maxOutputTokens` to 32768, removed the `|| responseParts[0]` thought-part fallback, added `MAX_TOKENS`-without-answer errors in both Gemini streaming and non-streaming paths, disabled service worker registration on `localhost` in `pwa.js`, aligned `docs/package.json` license to `CC-BY-4.0` per operator decision, extracted `llm-prompts.js` and `llm-providers.js` from `llm.js`, and added declarative `docs/config/instance.json` for optional domain feature toggles.
 
 ## PAGE layout after correction and reopening (2026-12-21)
 

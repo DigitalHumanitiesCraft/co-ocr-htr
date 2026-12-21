@@ -6,6 +6,7 @@ USER root
 RUN rm -rf /usr/share/nginx/html/*
 COPY docs/index.html docs/about.html docs/help.html docs/manifest.json docs/sw.js docs/favicon.svg /usr/share/nginx/html/
 COPY docs/css /usr/share/nginx/html/css
+COPY docs/config /usr/share/nginx/html/config
 COPY docs/js /usr/share/nginx/html/js
 COPY docs/i18n /usr/share/nginx/html/i18n
 COPY docs/assets /usr/share/nginx/html/assets

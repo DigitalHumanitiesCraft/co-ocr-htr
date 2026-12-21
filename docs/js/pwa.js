@@ -10,8 +10,25 @@ import { appState } from './state.js';
  * - Set up offline indicator
  */
 export async function initPWA() {
-    // Register service worker
+    // Register service worker (skip on localhost so dev reloads never hit stale caches)
     if ('serviceWorker' in navigator) {
+        const host = window.location?.hostname || '';
+        const isLocalhost = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+        if (isLocalhost) {
+            try {
+                const regs = await navigator.serviceWorker.getRegistrations();
+                await Promise.all(regs.map(reg => reg.unregister()));
+                if ('caches' in window) {
+                    const keys = await caches.keys();
+                    await Promise.all(keys.filter(k => k.startsWith('coocr-')).map(k => caches.delete(k)));
+                }
+            } catch {
+                // Ignore cleanup failures in restricted contexts
+            }
+            setupOfflineIndicator();
+            return;
+        }
+
         try {
             const registration = await navigator.serviceWorker.register('./sw.js', {
                 scope: './'

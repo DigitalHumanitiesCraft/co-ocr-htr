@@ -18,10 +18,6 @@ The model list in `docs/index.html` and `docs/js/services/llm.js` was updated on
 
 The gitignored `docs/config.local.js` holds a real Gemini key that the app loads on every local start. The e2e fixture blocks the file, so tests do not use it. Recommendation: replace it with a key that has a spending limit.
 
-### Licence field in `docs/package.json`
-
-The field says `MIT`, which matches the global rule for code. The repository licence was changed to CC BY 4.0 after an external contribution under CC BY. Whether code stays MIT, moves to CC BY 4.0, or the contribution is separated is the operator's decision; the field then follows it.
-
 ### Source and terms of use of the demo samples
 
 `docs/samples/index.json` now records per sample what files and Git history show about its origin. No sample has documented terms of use, and the repository itself is published under CC BY 4.0, which cannot cover third-party scans. Only the operator can supply the following; no sample was removed.

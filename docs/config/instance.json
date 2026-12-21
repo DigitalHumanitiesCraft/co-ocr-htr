@@ -1,0 +1,7 @@
+{
+  "name": "coOCR/HTR Workbench",
+  "features": {
+    "describe": true,
+    "thinkingPanel": true
+  }
+}
