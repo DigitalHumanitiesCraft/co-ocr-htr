@@ -9,6 +9,12 @@
 import { llmService } from './llm.js';
 import { runPostprocessing } from './postprocess.js';
 import { FEATURE_FLAGS } from '../utils/constants.js';
+import { t } from './i18n.js';
+
+function tr(key, fallback, params) {
+    const translated = t(key, params);
+    return translated === key ? fallback : translated;
+}
 
 // ============================================
 // Rule Categories
@@ -60,8 +66,8 @@ const VALIDATION_RULES = [
         description: 'Places marked with [?]',
         regex: /\[\?\]/g,
         type: 'warning',
-        messagePass: (count) => `${count} uncertain place(s) marked`,
-        messageFail: 'No uncertain markers'
+        messagePass: (count) => tr('validationRules.uncertain_marker.pass', `${count} uncertain place(s) marked`, { count }),
+        messageFail: () => tr('validationRules.uncertain_marker.fail', 'No uncertain markers')
     },
     {
         id: 'illegible_marker',
@@ -70,8 +76,8 @@ const VALIDATION_RULES = [
         description: 'Places marked as [illegible] or [...]',
         regex: /\[(illegible|\.\.\.)\]/gi,
         type: 'warning',
-        messagePass: (count) => `${count} illegible place(s)`,
-        messageFail: 'No illegible places'
+        messagePass: (count) => tr('validationRules.illegible_marker.pass', `${count} illegible place(s)`, { count }),
+        messageFail: () => tr('validationRules.illegible_marker.fail', 'No illegible places')
     },
     {
         id: 'abbreviations',
@@ -80,8 +86,8 @@ const VALIDATION_RULES = [
         description: 'Detected abbreviation markers like word[expansion]',
         regex: /\w+\[[\w]+\]/g,
         type: 'info',
-        messagePass: (count) => `${count} resolved abbreviation(s)`,
-        messageFail: 'No abbreviations detected'
+        messagePass: (count) => tr('validationRules.abbreviations.pass', `${count} resolved abbreviation(s)`, { count }),
+        messageFail: () => tr('validationRules.abbreviations.fail', 'No abbreviations detected')
     },
 
     // === STATS CATEGORY ===
@@ -92,8 +98,8 @@ const VALIDATION_RULES = [
         description: 'Number of transcribed lines',
         validate: validateLineCount,
         type: 'info',
-        messagePass: (count) => `${count} lines transcribed`,
-        messageFail: 'No lines found'
+        messagePass: (count) => tr('validationRules.line_count.pass', `${count} lines transcribed`, { count }),
+        messageFail: () => tr('validationRules.line_count.fail', 'No lines found')
     },
     {
         id: 'char_count',
@@ -102,8 +108,8 @@ const VALIDATION_RULES = [
         description: 'Total number of characters in text',
         validate: validateCharCount,
         type: 'info',
-        messagePass: (count) => `${count} characters`,
-        messageFail: 'No text available'
+        messagePass: (count) => tr('validationRules.char_count.pass', `${count} characters`, { count }),
+        messageFail: () => tr('validationRules.char_count.fail', 'No text available')
     },
 
     // === ARTIFACTS CATEGORY ===
@@ -117,9 +123,10 @@ const VALIDATION_RULES = [
         type: 'warning',
         messagePass: (count, matches) => {
             const uniqueChars = [...new Set(matches)].slice(0, 5).join(' ');
-            return `${count} special characters: ${uniqueChars}${matches.length > 5 ? '...' : ''}`;
+            const chars = `${uniqueChars}${matches.length > 5 ? '...' : ''}`;
+            return tr('validationRules.special_chars.pass', `${count} special characters: ${chars}`, { count, chars });
         },
-        messageFail: 'No unusual characters'
+        messageFail: () => tr('validationRules.special_chars.fail', 'No unusual characters')
     },
     {
         id: 'double_spaces',
@@ -128,8 +135,8 @@ const VALIDATION_RULES = [
         description: 'Multiple consecutive spaces',
         regex: /  +/g,
         type: 'info',
-        messagePass: (count) => `${count} place(s) with multiple spaces`,
-        messageFail: 'No double spaces'
+        messagePass: (count) => tr('validationRules.double_spaces.pass', `${count} place(s) with multiple spaces`, { count }),
+        messageFail: () => tr('validationRules.double_spaces.fail', 'No double spaces')
     },
     {
         id: 'control_chars',
@@ -139,8 +146,8 @@ const VALIDATION_RULES = [
         // eslint-disable-next-line no-control-regex -- intentional: detecting control chars
         regex: /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g,
         type: 'error',
-        messagePass: (count) => `${count} non-printable character(s) found`,
-        messageFail: 'No control characters'
+        messagePass: (count) => tr('validationRules.control_chars.pass', `${count} non-printable character(s) found`, { count }),
+        messageFail: () => tr('validationRules.control_chars.fail', 'No control characters')
     }
 ];
 
@@ -247,13 +254,15 @@ class ValidationEngine {
                 message = rule.messagePass(matchCount, result.matches);
             } else if (result.passed) {
                 message = rule.messagePass;
+            } else if (typeof rule.messageFail === 'function') {
+                message = rule.messageFail();
             } else {
                 message = rule.messageFail;
             }
 
             results.push({
                 id: rule.id,
-                name: rule.name,
+                name: tr(`validationRules.${rule.id}.name`, rule.name),
                 category: rule.category,
                 description: rule.description || '',
                 type: result.passed ? rule.type : 'info',

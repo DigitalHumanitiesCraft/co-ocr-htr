@@ -628,6 +628,55 @@
     "description": "Description",
     "streamError": "Stream error"
   },
+  "errors": {
+    "unknown": "Unknown error",
+    "invalidApiKey": "Invalid API key. Please check your configuration.",
+    "rateLimit": "Rate limit exceeded. Please wait and try again.",
+    "timeout": "Request timed out. Please try again.",
+    "network": "Network error. Please check your connection."
+  },
+  "validationRules": {
+    "uncertain_marker": {
+      "name": "Uncertain Readings",
+      "pass": "{count} uncertain place(s) marked",
+      "fail": "No uncertain markers"
+    },
+    "illegible_marker": {
+      "name": "Illegible Places",
+      "pass": "{count} illegible place(s)",
+      "fail": "No illegible places"
+    },
+    "abbreviations": {
+      "name": "Abbreviations",
+      "pass": "{count} resolved abbreviation(s)",
+      "fail": "No abbreviations detected"
+    },
+    "line_count": {
+      "name": "Line Count",
+      "pass": "{count} lines transcribed",
+      "fail": "No lines found"
+    },
+    "char_count": {
+      "name": "Character Count",
+      "pass": "{count} characters",
+      "fail": "No text available"
+    },
+    "special_chars": {
+      "name": "Special Characters",
+      "pass": "{count} special characters: {chars}",
+      "fail": "No unusual characters"
+    },
+    "double_spaces": {
+      "name": "Double Spaces",
+      "pass": "{count} place(s) with multiple spaces",
+      "fail": "No double spaces"
+    },
+    "control_chars": {
+      "name": "Control Characters",
+      "pass": "{count} non-printable character(s) found",
+      "fail": "No control characters"
+    }
+  },
   "language": {
     "switcher": "Language",
     "en": "English",

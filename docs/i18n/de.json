@@ -628,6 +628,55 @@
     "description": "Beschreibung",
     "streamError": "Stream-Fehler"
   },
+  "errors": {
+    "unknown": "Unbekannter Fehler",
+    "invalidApiKey": "Ungültiger API-Schlüssel. Bitte Konfiguration prüfen.",
+    "rateLimit": "Anfragelimit überschritten. Bitte kurz warten und erneut versuchen.",
+    "timeout": "Zeitüberschreitung bei der Anfrage. Bitte erneut versuchen.",
+    "network": "Netzwerkfehler. Bitte Verbindung prüfen."
+  },
+  "validationRules": {
+    "uncertain_marker": {
+      "name": "Unsichere Lesungen",
+      "pass": "{count} unsichere Stelle(n) markiert",
+      "fail": "Keine Unsicherheitsmarker"
+    },
+    "illegible_marker": {
+      "name": "Unleserliche Stellen",
+      "pass": "{count} unleserliche Stelle(n)",
+      "fail": "Keine unleserlichen Stellen"
+    },
+    "abbreviations": {
+      "name": "Abkürzungen",
+      "pass": "{count} aufgelöste Abkürzung(en)",
+      "fail": "Keine Abkürzungen erkannt"
+    },
+    "line_count": {
+      "name": "Zeilenanzahl",
+      "pass": "{count} Zeilen transkribiert",
+      "fail": "Keine Zeilen gefunden"
+    },
+    "char_count": {
+      "name": "Zeichenanzahl",
+      "pass": "{count} Zeichen",
+      "fail": "Kein Text vorhanden"
+    },
+    "special_chars": {
+      "name": "Sonderzeichen",
+      "pass": "{count} Sonderzeichen: {chars}",
+      "fail": "Keine ungewöhnlichen Zeichen"
+    },
+    "double_spaces": {
+      "name": "Doppelte Leerzeichen",
+      "pass": "{count} Stelle(n) mit mehrfachen Leerzeichen",
+      "fail": "Keine doppelten Leerzeichen"
+    },
+    "control_chars": {
+      "name": "Steuerzeichen",
+      "pass": "{count} nicht druckbare(s) Zeichen gefunden",
+      "fail": "Keine Steuerzeichen"
+    }
+  },
   "language": {
     "switcher": "Sprache",
     "en": "English",

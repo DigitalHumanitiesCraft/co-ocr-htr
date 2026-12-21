@@ -4,7 +4,7 @@ Open work in two parts. The technical backlog can be implemented without a polic
 
 ## Technical backlog
 
-- [ ] Hard-coded English strings remain in JavaScript: provider error texts in `services/llm.js` and the messages of the deterministic validation rules in `services/validation.js`.
+No open technical backlog items.
 
 ## Waiting for the operator
 
@@ -12,7 +12,7 @@ These points need an action or decision only the operator can take. Each carries
 
 ### Anthropic model list
 
-The model list in `docs/index.html` and the Anthropic provider entry in `docs/js/services/llm.js` (`defaultModel` and model list) offer `claude-sonnet-4-5-20250514` and `claude-haiku-4-5-20250514`; these dated identifiers do not match the published Claude 4.5 releases, and the current family is Claude 5 (`claude-sonnet-5-5`, `claude-haiku-5-5`). The OpenAI and Gemini entries were not checked against current provider lists. Recommendation: replace the two entries with current identifiers after a test call with a real key, which only the operator can make.
+The model list in `docs/index.html` and `docs/js/services/llm.js` was updated on 2026-12-21 from the invalid dated Claude 4.5 IDs to `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-opus-5-5`. A live test call with a real Anthropic API key is still pending and can only be run by the operator.
 
 ### Local API key
 

@@ -429,12 +429,12 @@ const PROVIDERS = {
   anthropic: {
     name: 'Anthropic Claude',
     endpoint: 'https://api.anthropic.com/v1/messages',
-    defaultModel: 'claude-sonnet-4-5-20250514',
+    defaultModel: 'claude-sonnet-5-5',
     models: [
-      { id: 'claude-sonnet-4-5-20250514', name: 'Claude 4.5 Sonnet (Recommended)', recommended: true },
-      { id: 'claude-haiku-4-5-20250514', name: 'Claude 4.5 Haiku (faster)' },
-      { id: 'claude-opus-4-5-20250514', name: 'Claude 4.5 Opus (best quality)' },
-      { id: 'custom', name: 'Custom model...', hint: 'e.g. claude-3-opus-*' }
+      { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5 (Recommended)', recommended: true },
+      { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5 (faster)' },
+      { id: 'claude-opus-5-5', name: 'Claude Opus 5.5 (best quality)' },
+      { id: 'custom', name: 'Custom model...', hint: 'e.g. claude-sonnet-*' }
     ],
     authType: 'header',
     supportsVision: true,
@@ -2060,21 +2060,30 @@ class LLMService {
   // Error Handling
   // ============================================
 
+  _tr(key, fallback) {
+    const translated = t(key);
+    return translated === key ? fallback : translated;
+  }
+
   _handleError(error) {
     if (error instanceof LLMError) return error;
-    const message = error.message || 'Unknown error';
+    const message = error.message || this._tr('errors.unknown', 'Unknown error');
     const status = error.status;
+    const authMsg = this._tr('errors.invalidApiKey', 'Invalid API key. Please check your configuration.');
+    const rateMsg = this._tr('errors.rateLimit', 'Rate limit exceeded. Please wait and try again.');
+    const timeoutMsg = this._tr('errors.timeout', 'Request timed out. Please try again.');
+    const networkMsg = this._tr('errors.network', 'Network error. Please check your connection.');
 
     // Classify by HTTP status first; Gemini reports an invalid key as 400
     // "API key not valid", which the message checks below never matched.
     if (status === 401 || status === 403 || (status === 400 && /api key/i.test(message))) {
-      return new LLMError('auth', 'Invalid API key. Please check your configuration.');
+      return new LLMError('auth', authMsg);
     }
     if (status === 429) {
-      return new LLMError('rate_limit', 'Rate limit exceeded. Please wait and try again.');
+      return new LLMError('rate_limit', rateMsg);
     }
     if (error.name === 'TimeoutError') {
-      return new LLMError('timeout', 'Request timed out. Please try again.');
+      return new LLMError('timeout', timeoutMsg);
     }
     if (error.name === 'AbortError') {
       return new LLMError('cancelled', t('toast.operationCancelled'));
@@ -2082,16 +2091,16 @@ class LLMService {
 
     // Categorize error
     if (message.includes('401') || message.includes('Unauthorized') || message.includes('invalid_api_key')) {
-      return new LLMError('auth', 'Invalid API key. Please check your configuration.');
+      return new LLMError('auth', authMsg);
     }
     if (message.includes('429') || message.includes('rate limit') || message.includes('quota')) {
-      return new LLMError('rate_limit', 'Rate limit exceeded. Please wait and try again.');
+      return new LLMError('rate_limit', rateMsg);
     }
     if (message.includes('network') || message.includes('fetch') || message.includes('CORS')) {
-      return new LLMError('network', 'Network error. Please check your connection.');
+      return new LLMError('network', networkMsg);
     }
     if (message.includes('timeout')) {
-      return new LLMError('timeout', 'Request timed out. Please try again.');
+      return new LLMError('timeout', timeoutMsg);
     }
 
     return new LLMError('unknown', message);
