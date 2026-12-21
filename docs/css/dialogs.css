@@ -1269,65 +1269,32 @@ dialog[open] {
 
 .export-format-option {
   cursor: pointer;
-}
-
-/* Visually hidden but focusable: display:none took the radios out of the tab
-   order, so keyboard users could only export the preselected TXT format. */
-.export-format-option {
-  position: relative;
-}
-
-.export-format-option input[type="radio"] {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-  margin: 0;
-}
-
-.export-format-option input:focus-visible + .format-card {
-  outline: 2px solid var(--accent-primary);
-  outline-offset: 2px;
-}
-
-.format-card {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-3);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
-  transition: all var(--transition-fast);
+  padding: var(--space-1);
+  border-left: 3px solid transparent;
 }
 
-.format-card:hover {
-  border-color: var(--accent-primary);
-  background: var(--accent-muted);
+.export-format-option input {
+  accent-color: var(--accent-primary);
 }
 
-.export-format-option input:checked + .format-card {
-  border-color: var(--accent-primary);
+.export-format-option:focus-within {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+
+.export-format-option:hover,
+.export-format-option:has(input:checked) {
+  border-left-color: var(--accent-primary);
   background: var(--accent-hover);
 }
 
-.format-icon {
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--surface-active);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  color: var(--text-secondary);
+.format-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-
-.export-format-option input:checked + .format-card .format-icon {
-  background: var(--accent-primary);
-  color: white;
-}
-
 .format-info {
   flex: 1;
 }
@@ -1341,6 +1308,64 @@ dialog[open] {
 .format-desc {
   font-size: var(--text-xs);
   color: var(--text-secondary);
+}
+
+#exportDialog {
+  max-width: calc(100vw - 2 * var(--space-3));
+}
+
+#exportDialog .dialog-container {
+  border: none;
+  box-shadow: none;
+  width: auto;
+}
+
+#exportDialog .dialog-body {
+  max-height: min(60vh, calc(100dvh - 10rem));
+}
+
+#pageAssignments {
+  margin-bottom: var(--space-4);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+#pageAssignmentsTitle {
+  font-size: var(--text-base);
+  margin-bottom: var(--space-1);
+}
+
+#pageAssignmentRows {
+  max-height: 9rem;
+  overflow: auto;
+  margin-top: var(--space-2);
+}
+
+#pageAssignmentRows label {
+  display: block;
+  padding: var(--space-1);
+}
+
+#pageAssignmentRows select {
+  display: block;
+  width: 100%;
+  margin-top: var(--space-1);
+  min-height: 2.75rem;
+}
+
+#pageAssignmentRows select:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 1px;
+}
+
+#pageAssignmentError:not(:empty) {
+  margin-block: var(--space-2);
+  font-weight: 600;
+}
+
+#exportDialog .export-options {
+  border-top: 0;
+  padding-top: 0;
 }
 
 /* Export Options Checkboxes */

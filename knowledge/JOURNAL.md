@@ -1300,3 +1300,17 @@ Following a full code review, the remaining technical backlog items and code-rev
 - i18n and tests: translated remaining strings in `components/transcription.js`, `components/thinking.js`, `services/llm.js` (`_handleError`) and `services/validation.js` (`VALIDATION_RULES`), exported `I18nService` and switched `docs/tests/i18n.test.js` from a duplicated test class to the real module.
 - Anthropic model list: updated `docs/index.html` and `docs/js/services/llm.js` to `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-opus-5-5` (live test call with a real key pending operator execution).
 - Deployment and CI: added `Containerfile`, `DEPLOYMENT.md` and `.github/workflows/ci.yml` running ESLint and Vitest.
+
+## PAGE layout after correction and reopening (2026-12-21)
+
+The unedited export kept region membership, but a text correction dropped it and saving a page discarded the source layout. The [page record](DATA-SCHEMA.md#page-text-regions) now retains the layout for both active pages and background imports. The regression cases failed before the change and passed after it. They exercise an edited paragraph under a heading and a session restored through simulated IndexedDB. ESLint, Vitest and the Chromium suite passed with external model requests blocked.
+
+The restored page test now checks the reading order across two regions. A region named `ro_1` exposed a collision with the generated group ID. The exporter now allocates group, fallback region and new line IDs from the same set of unused names.
+
+## Reading order and manual assignments (2026-12-21)
+
+Flattening the references had discarded nested group boundaries. The [PAGE export](DATA-SCHEMA.md#page-text-regions) now preserves ordered and unordered groups and stops on references to unavailable regions. The [local assignment tool](DATA-SCHEMA.md#assigning-an-inserted-line-locally) checks the selected line against its expected text before assigning it. The Chromium test reopens the project in IndexedDB and reads back both pages of the ZIP. Vitest also checked rejection of changed wording and existing output paths. ESLint and both suites passed with requests to model providers blocked.
+
+## Region choices in the export dialog (2026-12-21)
+
+The [PAGE export dialog](DESIGN-SYSTEM.md#operator-feedback) now offers the same assignment as the local tool. Readers wanted to know which region the default refers to and what the identifier means. The dialog explains the preceding-line rule and shows the XML identifier and the opening words of the selected block. The browser test checks keyboard input, persistence in IndexedDB, switching formats and a failed save.

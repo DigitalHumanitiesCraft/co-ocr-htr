@@ -1136,10 +1136,10 @@
     </dialog>
 
     <!-- Export Dialog -->
-    <dialog id="exportDialog" class="dialog">
+    <dialog id="exportDialog" class="dialog" aria-labelledby="exportTitle">
         <div class="dialog-container">
             <div class="dialog-header">
-                <h2 class="dialog-title" data-i18n="dialog.export.title">Export Transcription</h2>
+                <h2 id="exportTitle" class="dialog-title" data-i18n="dialog.export.title">Export Transcription</h2>
                 <button class="dialog-close" data-close-dialog aria-label="Close">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -1153,7 +1153,6 @@
                     <label class="export-format-option">
                         <input type="radio" name="exportFormat" value="txt" checked>
                         <div class="format-card">
-                            <span class="format-icon">TXT</span>
                             <div class="format-info">
                                 <span class="format-name" data-i18n="dialog.export.plainText">Plain Text</span>
                                 <span class="format-desc" data-i18n="dialog.export.plainTextDesc">Plain lines; table rows as tab-separated columns</span>
@@ -1164,7 +1163,6 @@
                     <label class="export-format-option">
                         <input type="radio" name="exportFormat" value="json">
                         <div class="format-card">
-                            <span class="format-icon">JSON</span>
                             <div class="format-info">
                                 <span class="format-name" data-i18n="dialog.export.json">JSON</span>
                                 <span class="format-desc" data-i18n="dialog.export.jsonDesc">Full data with metadata and validation</span>
@@ -1175,7 +1173,6 @@
                     <label class="export-format-option">
                         <input type="radio" name="exportFormat" value="md">
                         <div class="format-card">
-                            <span class="format-icon">MD</span>
                             <div class="format-info">
                                 <span class="format-name" data-i18n="dialog.export.markdown">Markdown</span>
                                 <span class="format-desc" data-i18n="dialog.export.markdownDesc">Formatted table with validation notes</span>
@@ -1186,7 +1183,6 @@
                     <label class="export-format-option">
                         <input type="radio" name="exportFormat" value="xml">
                         <div class="format-card">
-                            <span class="format-icon">XML</span>
                             <div class="format-info">
                                 <span class="format-name" data-i18n="dialog.export.pageXML">PAGE-XML</span>
                                 <span class="format-desc" data-i18n="dialog.export.pageXMLDesc">Standard format for Transkribus and other HTR tools</span>
@@ -1197,7 +1193,6 @@
                     <label class="export-format-option">
                         <input type="radio" name="exportFormat" value="tei">
                         <div class="format-card">
-                            <span class="format-icon">TEI</span>
                             <div class="format-info">
                                 <span class="format-name" data-i18n="dialog.export.teiXML">TEI-XML</span>
                                 <span class="format-desc" data-i18n="dialog.export.teiXMLDesc">TEI P5 format for digital editions and scholarly publishing</span>
@@ -1205,6 +1200,13 @@
                         </div>
                     </label>
                 </div>
+
+                <section id="pageAssignments" aria-labelledby="pageAssignmentsTitle" hidden>
+                    <h3 id="pageAssignmentsTitle" data-i18n="dialog.export.assignTitle">Assign new lines to regions</h3>
+                    <p id="pageAssignmentsHint" data-i18n="dialog.export.assignHint">Automatic uses the previous source line’s region or the first region at the top of the page. The project saves your choice locally without adding coordinates.</p>
+                    <div id="pageAssignmentRows"></div>
+                    <p id="pageAssignmentError" role="alert"></p>
+                </section>
 
                 <div class="export-options">
                     <label class="checkbox-wrapper">

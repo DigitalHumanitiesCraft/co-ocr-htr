@@ -3,18 +3,15 @@
  * Geometry must stay attached to its text line, not to its array position.
  */
 
-import { describe, it, expect, vi } from 'vitest';
-
-vi.mock('../js/services/storage.js', () => ({
-  storage: {
-    loadSettings: vi.fn(() => ({ autoSave: false })),
-    saveSettings: vi.fn()
-  }
-}));
+import { describe, it, expect } from 'vitest';
+import 'fake-indexeddb/auto';
+import { storage } from '../js/services/storage.js';
 
 import { appState } from '../js/state.js';
-import { PageXMLParser } from '../js/services/parsers/page-xml.js';
+import { PageXMLParser, importPageXML } from '../js/services/parsers/page-xml.js';
 import { ExportService } from '../js/services/export.js';
+
+storage.saveSettings({ autoSave: false });
 
 const SOURCE_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <PcGts xmlns="http://schema.primaresearch.org/PAGE/gts/pagecontent/2019-07-15">
@@ -159,9 +156,10 @@ describe('PAGE-XML multi-region geometry, type and reading order round trip', ()
     const exportedXml = new ExportService().exportPageXml(appState.getState());
     const reparsed = parser.parse(exportedXml);
 
-    expect(reparsed.readingOrder).toEqual([
-      { index: 0, regionRef: 'r_head' },
-      { index: 1, regionRef: 'r_body' }
+    expect(reparsed.readingOrder).toEqual(imported.readingOrder);
+    expect(reparsed.readingOrder.children[0].children.map(node => node.attributes)).toEqual([
+      { index: '0', regionRef: 'r_head' },
+      { index: '1', regionRef: 'r_body' }
     ]);
     expect(reparsed.regions).toHaveLength(2);
     expect(reparsed.regions[0]).toMatchObject({
@@ -178,5 +176,80 @@ describe('PAGE-XML multi-region geometry, type and reading order round trip', ()
       ['tl_head', 'r_head'],
       ['tl_body_1', 'r_body']
     ]);
+    appState.setTranscriptionRaw('Capitel I\nErste Zeile!', { syncSegments: true });
+    const edited = parser.parse(new ExportService().exportPageXml(appState.getState()));
+    expect(edited.segments.map(s => [s.text, s.regionId])).toEqual([
+      ['Capitel I', 'r_head'], ['Erste Zeile!', 'r_body']
+    ]);
   });
+});
+
+it('rejects duplicate region IDs before grouping lines', () => {
+  const duplicate = SOURCE_XML.replace('</Page>', '<TextRegion id="r1"/></Page>');
+  expect(() => new PageXMLParser().parse(duplicate)).toThrow('Duplicate PAGE text region ID');
+});
+
+it('retains the layout of a corrected page after reopening without leaking it to a legacy page', async () => {
+  const project = await storage.createProject({ id: 'letters', name: 'Letters' });
+  appState.data.project = project;
+  appState.setPages([{ id: 'first', filename: 'brief.jpg' }, { id: 'second', filename: 'second.jpg' }]);
+  const source = SOURCE_XML.replace('<TextRegion id="r1">', `
+    <ReadingOrder><OrderedGroup id="original">
+      <UnorderedGroupIndexed index="0" id="sub" caption="Notes &amp; text">
+        <RegionRef regionRef="ro_1"/>
+        <OrderedGroup id="inside">
+          <RegionRefIndexed index="0" regionRef="body"/>
+        </OrderedGroup>
+      </UnorderedGroupIndexed>
+    </OrderedGroup></ReadingOrder>
+    <TextRegion id="ro_1">`).replace('<TextLine id="tl_2">', `
+    </TextRegion><TextRegion id="body">
+      <Coords points="100,300 1900,300 1900,2900 100,2900"/>
+      <TextLine id="tl_2">`);
+  expect(importPageXML(source)).toBe(true);
+  appState.setTranscriptionRaw('Lieber Freund\n[neu]\nich schreibe Dir heute\naus Baltimore', { syncSegments: true });
+  expect(() => appState.assignPageRegion(0, 'body')).toThrow();
+  expect(() => appState.assignPageRegion(1, 'missing')).toThrow();
+  appState.assignPageRegion(1, 'body');
+  appState.setTranscriptionRaw('Lieber Freund!\n[neu]\nich schreibe Dir heute\naus Baltimore', { syncSegments: true });
+  appState.goToPage(1);
+  appState.setTranscription({ raw: 'New text' });
+  await appState.saveSessionNow();
+  appState.setPages([]);
+  expect(await appState.restoreSession(project.id)).toBe(true);
+  appState.goToPage(0);
+  const service = new ExportService();
+  const restored = service.exportPageXml(appState.getState());
+  const parser = new PageXMLParser();
+  expect(parser.parse(restored).readingOrder).toEqual(parser.parse(source).readingOrder);
+  expect(restored).toContain('<UnorderedGroupIndexed index="0" id="sub" caption="Notes &amp; text">');
+  expect(parser.parse(restored).segments[1]).toMatchObject({ text: '[neu]', regionId: 'body', polygon: '' });
+  appState.assignPageRegion(1, '');
+  expect(parser.parse(service.exportPageXml(appState.getState())).segments[1].regionId).toBe('ro_1');
+  expect(restored).toContain('<TextRegion id="ro_1"');
+  expect(restored).not.toContain('<OrderedGroup id="ro_1"');
+  expect(restored).toContain('Lieber Freund!');
+  delete appState.data.pageTranscriptions.second.pageRegions;
+  delete appState.data.pageTranscriptions.second.readingOrder;
+  appState.goToPage(1);
+  const legacy = service.exportPageXml(appState.getState());
+  expect(legacy).toContain('<TextRegion id="region_0"');
+  expect(legacy).toContain('New text');
+  expect(legacy).not.toContain('<ReadingOrder>');
+});
+
+it('exports legacy reading orders but rejects unsupported or dangling references', () => {
+  const service = new ExportService();
+  const transcription = { pageRegions: [{ id: 'r1' }], readingOrder: [{ index: 3, regionRef: 'r1' }] };
+  const render = () => service.exportPageXml({ document: {}, transcription });
+  expect(render()).toContain('<RegionRefIndexed index="3" regionRef="r1"/>');
+  transcription.readingOrder[0].regionRef = 'graphic';
+  expect(render).toThrow('toast.pageXmlOrderUnsupported');
+  for (const child of ['<RegionRefIndexed index="0" regionRef="graphic"/>',
+    '<Unknown/>', '<RegionRefIndexed index="0" regionRef="r1" onclick="bad"/>',
+    '<RegionRefIndexed index="0" regionRef="r1"/>'.repeat(2)]) {
+    const xml = SOURCE_XML.replace('<TextRegion', `<ReadingOrder><OrderedGroup id="g">${child}</OrderedGroup></ReadingOrder><TextRegion`);
+    transcription.readingOrder = new PageXMLParser().parse(xml).readingOrder;
+    expect(render).toThrow('toast.pageXmlOrderUnsupported');
+  }
 });

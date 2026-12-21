@@ -10,6 +10,7 @@
  */
 
 import { appState } from '../state.js';
+import { t } from './i18n.js';
 import { alignLines } from '../utils/lineAlign.js';
 import { URL_REVOKE_DELAY } from '../utils/constants.js';
 
@@ -381,10 +382,26 @@ class ExportService {
             `  <Page imageFilename="${this.escapeXml(filename)}" imageWidth="${imageWidth}" imageHeight="${imageHeight}">`
         ];
 
-        if (readingOrder.length > 0) {
+        const usedIds = new Set(segments.map(seg => seg.id).filter(Boolean));
+        for (const region of pageRegions) usedIds.add(region.id);
+        const allocateId = candidate => {
+            while (usedIds.has(candidate)) candidate += '_new';
+            usedIds.add(candidate);
+            return candidate;
+        };
+        const regionIds = new Set(pageRegions.map(region => region.id));
+        const invalidOrder = () => {
+            throw new Error(t('toast.pageXmlOrderUnsupported', { name: filename }));
+        };
+        if (regionIds.size !== pageRegions.length) invalidOrder();
+        if (!Array.isArray(readingOrder)) {
+            lines.push(this.serializePageOrder(readingOrder, regionIds, usedIds, invalidOrder));
+        } else if (readingOrder.length > 0) {
+            // Projects saved before group support only retain a flat list.
             lines.push('    <ReadingOrder>');
-            lines.push('      <OrderedGroup id="ro_1" caption="Regions reading order">');
+            lines.push(`      <OrderedGroup id="${allocateId('ro_1')}" caption="Regions reading order">`);
             readingOrder.forEach((entry, idx) => {
+                if (!regionIds.has(entry.regionRef)) invalidOrder();
                 const orderIdx = Number.isInteger(entry.index) ? entry.index : idx;
                 lines.push(`        <RegionRefIndexed index="${orderIdx}" regionRef="${this.escapeXml(entry.regionRef)}"/>`);
             });
@@ -392,16 +409,8 @@ class ExportService {
             lines.push('    </ReadingOrder>');
         }
 
-        // Kept ids stay, generated ids must not collide with them (e.g. a re-imported line_3)
-        const usedIds = new Set(segments.map(seg => seg.id).filter(Boolean));
-
         const appendTextLine = (segment, index) => {
-            let lineId = segment.id;
-            if (!lineId) {
-                lineId = `line_${index + 1}`;
-                while (usedIds.has(lineId)) lineId += '_new';
-                usedIds.add(lineId);
-            }
+            const lineId = segment.id || allocateId(`line_${index + 1}`);
 
             lines.push(`      <TextLine id="${this.escapeXml(lineId)}">`);
             // Only real geometry is written. A line without a polygon (LLM output, inserted
@@ -431,10 +440,9 @@ class ExportService {
             const byRegion = new Map(pageRegions.map(r => [r.id, []]));
             let lastRegionId = pageRegions[0].id;
             segments.forEach((segment, index) => {
-                const targetId = segment.regionId && byRegion.has(segment.regionId)
-                    ? segment.regionId
-                    : lastRegionId;
-                lastRegionId = targetId;
+                if (segment.regionId) lastRegionId = segment.regionId;
+                const targetId = segment.assignedRegionId || lastRegionId;
+                if (!byRegion.has(targetId)) invalidOrder();
                 byRegion.get(targetId).push({ segment, index });
             });
 
@@ -451,7 +459,7 @@ class ExportService {
                 lines.push('    </TextRegion>');
             });
         } else {
-            lines.push('    <TextRegion id="region_0" type="paragraph">');
+            lines.push(`    <TextRegion id="${allocateId('region_0')}" type="paragraph">`);
             lines.push('      <Coords points="0,0 ' + imageWidth + ',0 ' + imageWidth + ',' + imageHeight + ' 0,' + imageHeight + '"/>');
             segments.forEach((segment, index) => appendTextLine(segment, index));
             lines.push('    </TextRegion>');
@@ -461,6 +469,44 @@ class ExportService {
         lines.push('</PcGts>');
 
         return lines.join('\n');
+    }
+
+    // Both imported XML and saved sessions are untrusted. Rebuild the PAGE
+    // grammar from allowed names and escaped values, never inject raw markup.
+    serializePageOrder(order, regionIds, usedIds, invalid) {
+        const attributes = new Set(['id', 'index', 'regionRef', 'caption', 'type', 'continuation',
+            'custom', 'comments', 'conf', 'colour', 'bgColour']);
+        const visit = (node, parent, depth) => {
+            if (!node || typeof node.name !== 'string') invalid();
+            const { name, attributes: attrs, children } = node;
+            if (depth > 64 || !attrs || !Array.isArray(children)) invalid();
+            const indexed = parent?.startsWith('OrderedGroup');
+            const ref = name === 'RegionRef' || name === 'RegionRefIndexed';
+            if (!parent) {
+                if (name !== 'ReadingOrder' || children.length !== 1) invalid();
+            } else {
+                if (!/^(OrderedGroup|UnorderedGroup|RegionRef)(Indexed)?$/.test(name) ||
+                    name.endsWith('Indexed') !== indexed) invalid();
+                if (indexed ? !/^\d+$/.test(attrs.index) : Object.hasOwn(attrs, 'index')) invalid();
+                if (ref) {
+                    if (parent === 'ReadingOrder' || !attrs.regionRef || children.length) invalid();
+                } else {
+                    if (!attrs.id || usedIds.has(attrs.id) || !children.length) invalid();
+                    usedIds.add(attrs.id);
+                }
+            }
+            if (Object.hasOwn(attrs, 'regionRef') && !regionIds.has(attrs.regionRef)) invalid();
+            const fields = Object.entries(attrs).map(([key, value]) => {
+                if (!attributes.has(key) || typeof value !== 'string') invalid();
+                return ` ${key}="${this.escapeXml(value)}"`;
+            }).join('');
+            if (ref) return `<${name}${fields}/>`;
+            if (name.startsWith('OrderedGroup') &&
+                new Set(children.map(child => Number(child?.attributes?.index))).size !== children.length) invalid();
+            const content = children.map(child => visit(child, name, depth + 1)).join('');
+            return `<${name}${fields}>${content}</${name}>`;
+        };
+        return visit(order, null, 0);
     }
 
     /**
@@ -787,6 +833,8 @@ ${bodyLines.join('\n')}
                 transcription: {
                     raw: transcription.raw || '',
                     segments: transcription.segments || [],
+                    pageRegions: transcription.pageRegions || [],
+                    readingOrder: transcription.readingOrder || [],
                     lines: transcription.lines || [],
                     provider: transcription.provider || '',
                     model: transcription.model || ''
