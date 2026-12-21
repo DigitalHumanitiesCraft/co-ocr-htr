@@ -1309,3 +1309,7 @@ The restored page test now checks the reading order across two regions. A region
 ## Reading order and manual assignments (2026-12-21)
 
 Flattening the references had discarded nested group boundaries. The [PAGE export](DATA-SCHEMA.md#page-text-regions) now preserves ordered and unordered groups and stops on references to unavailable regions. The [local assignment tool](DATA-SCHEMA.md#assigning-an-inserted-line-locally) checks the selected line against its expected text before assigning it. The Chromium test reopens the project in IndexedDB and reads back both pages of the ZIP. Vitest also checked rejection of changed wording and existing output paths. ESLint and both suites passed with requests to model providers blocked.
+
+## Region choices in the export dialog (2026-12-21)
+
+The [PAGE export dialog](DESIGN-SYSTEM.md#operator-feedback) now offers the same assignment as the local tool. Readers wanted to know which region the default refers to and what the identifier means. The dialog explains the preceding-line rule and shows the XML identifier and the opening words of the selected block. The browser test checks keyboard input, persistence in IndexedDB, switching formats and a failed save.

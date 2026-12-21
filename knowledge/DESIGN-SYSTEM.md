@@ -1,7 +1,7 @@
 ---
 type: knowledge
 created: 2026-01-16
-updated: 2026-11-05
+updated: 2026-12-21
 tags: [coocr-htr, design-system, ui-ux]
 status: complete
 version: 2.3
@@ -14,6 +14,12 @@ Version 2.3 — Simplified Validation
 ---
 
 ## 1. Design Philosophy
+
+### Operator feedback
+
+The approved PAGE export interaction keeps the existing format choices, scope and download in the same dialog. The question for each inserted line is which source region should contain it. Show the line number and excerpt, a native selector and the start of the selected region. The XML identifier disambiguates similar passages. Keep the automatic rule and the storage consequence in two sentences above the first line. An error appears at the assignment list. Format selection uses native radio buttons in place of duplicate file badges.
+
+The dialog uses a single column at wide and narrow widths. The scrollable list keeps the footer reachable during keyboard navigation. The project still requires a desktop screen to start the editor. Narrow reflow concerns an already open dialog. No chart or overview is involved.
 
 ### Who Uses This Tool
 

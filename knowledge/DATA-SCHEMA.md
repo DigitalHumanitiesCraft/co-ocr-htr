@@ -87,6 +87,8 @@ PAGE export stops when a reference points outside the exported text regions, a g
 
 ### Assigning an inserted line locally
 
+In the browser, choose PAGE-XML in the export dialog on a page with several source text regions and at least one inserted line. Select the destination block next to the line and compare the region's opening words with the image. Each choice updates `assignedRegionId` and saves the local project immediately. Switching back to automatic removes that override. Closing the dialog cancels the download but retains the assignment. A storage error leaves the change in memory and shows a warning. Recheck the selection before leaving the project.
+
 The local [assignment tool](../tools/assign-regions.mjs) uses the editor's parser, line alignment and PAGE exporter. Keep the original PAGE file, the corrected UTF-8 transcription with one line per source line and a JSON array of assignments together. Use a copy outside the repository. A reviewer checks the image and specifies the one-based line number in the corrected text, its exact wording and the ID of an existing text region. For example, an insertion on the second line of the Wecker sample can be assigned to the second block.
 
 ```json

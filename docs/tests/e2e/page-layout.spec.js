@@ -21,6 +21,40 @@ test.beforeEach(async ({ page }) => {
     });
 });
 
+test('only PAGE offers the inserted line, persists selection and reports storage failure', async ({ page }) => {
+    await page.locator('#btnExport').click();
+    // The existing workbench only exposes its entry controls on desktop.
+    await page.setViewportSize({ width: 360, height: 740 });
+    const dialog = page.locator('#exportDialog');
+    const assignment = dialog.locator('#pageAssignmentRows select');
+    await expect(assignment).toHaveCount(0);
+    await dialog.locator('input[value=xml]').check();
+    await expect(assignment).toBeInViewport();
+    await expect(assignment).toHaveAccessibleName(/Line 2.*new line/);
+    await page.keyboard.press('Tab');
+    await expect(assignment).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(assignment).toHaveValue('r_4_1');
+    await expect.poll(() => page.evaluate(async () => {
+        const { storage } = await import('/js/services/storage.js');
+        const { appState } = await import('/js/state.js');
+        return (await storage.loadSession(appState.data.project.id))?.transcription.segments[1].assignedRegionId;
+    })).toBe('r_4_1');
+    await dialog.locator('input[value=tei]').check();
+    await expect(assignment).toHaveCount(0);
+    await dialog.locator('input[value=xml]').check();
+    await expect(assignment).toHaveValue('r_4_1');
+    await page.evaluate(async () => {
+        const { appState } = await import('/js/state.js');
+        appState.saveSessionNow = async () => { throw new Error('Storage unavailable'); };
+    });
+    await assignment.selectOption('');
+    await expect(dialog.getByRole('alert')).toHaveText(/Could not save/);
+    await expect(dialog.getByRole('alert')).toBeInViewport();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+});
+
 test('preserves imported regions and isolates page layouts in a real ZIP', async ({ page }) => {
     const result = await page.evaluate(async () => {
         const { appState } = await import('/js/state.js');
