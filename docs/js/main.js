@@ -7,7 +7,6 @@
 // Components
 import { initViewer } from './viewer.js';
 import { initEditor } from './editor.js';
-import { initUI } from './ui.js';
 import { dialogManager } from './components/dialogs.js';
 import { uploadManager } from './components/upload.js';
 // eslint-disable-next-line no-unused-vars -- side-effect: registers DOM event listeners
@@ -152,10 +151,30 @@ async function initApp() {
     // Initialize UI components
     initViewer();
     initEditor();
-    initUI();
     validationPanel.init();
     initPanelResize();
     initValidationResize();
+
+    // Keep document action buttons disabled until a document or transcription is loaded
+    const syncDocumentActionButtons = () => {
+        const state = appState.getState();
+        const hasDoc = Boolean(
+            state.document?.filename ||
+            state.document?.dataUrl ||
+            state.pages?.length > 0
+        );
+        const hasExportable = hasDoc || Boolean(state.transcription?.raw?.trim());
+        const btnTranscribe = document.getElementById('btnTranscribe');
+        const btnDescribe = document.getElementById('btnDescribe');
+        const btnExport = document.getElementById('btnExport');
+        if (btnTranscribe) btnTranscribe.disabled = !hasDoc;
+        if (btnDescribe) btnDescribe.disabled = !hasDoc;
+        if (btnExport) btnExport.disabled = !hasExportable;
+    };
+    syncDocumentActionButtons();
+    for (const ev of ['documentLoaded', 'pagesLoaded', 'sessionRestored', 'sessionCleared', 'transcriptionComplete']) {
+        appState.addEventListener(ev, syncDocumentActionButtons);
+    }
 
     // Dialogs are auto-initialized via module import
 
@@ -653,10 +672,7 @@ async function showProjectListDialog(projects) {
  * @returns {string} HTML string
  */
 function renderSimpleMarkdown(md) {
-    const escaped = md
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
+    const escaped = escapeHtml(md);
 
     const lines = escaped.split('\n');
     const html = [];

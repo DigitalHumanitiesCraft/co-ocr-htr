@@ -616,7 +616,17 @@
     "loadingFile": "Datei wird geladen...",
     "failedLoadImage": "Bild konnte nicht geladen werden",
     "failedReadFile": "Datei konnte nicht gelesen werden",
-    "failedReadXML": "XML-Datei konnte nicht gelesen werden"
+    "failedReadXML": "XML-Datei konnte nicht gelesen werden",
+    "modelLabel": "Modell",
+    "change": "ändern",
+    "apiKeyRequiredFor": "API-Schlüssel für {provider} erforderlich"
+  },
+  "thinking": {
+    "title": "LLM-Denkprozess",
+    "transcription": "Transkription",
+    "validation": "LLM-Prüfung",
+    "description": "Beschreibung",
+    "streamError": "Stream-Fehler"
   },
   "language": {
     "switcher": "Sprache",

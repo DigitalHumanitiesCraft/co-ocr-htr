@@ -1286,3 +1286,16 @@ overflow, no console error. Vitest, ESLint and the Playwright specs pass.
 ## Handoff file dissolved into the journal (2026-11-14)
 
 By decision of the operator of 2026-11-14 the knowledge base no longer keeps `handoff.md`. The journal opens with `## Open`, which holds what the next session needs to continue. The handoff file was empty, so nothing was carried over, and `## Open` reads `Nothing open.`. Accepted open work stays in [IMPROVEMENTS](IMPROVEMENTS.md). The file and its entries in `INDEX.md` are removed.
+
+## Session 48: Code-Review Remediation and Technical Backlog (2026-12-21)
+
+Following a full code review, the remaining technical backlog items and code-review findings were implemented with regression tests:
+
+- Service worker (`docs/sw.js`): `STATIC_ASSETS` now precaches all current runtime JS modules, i18n dictionaries and `favicon.svg` and drops removed `ui.js`; `API_HOSTS` matches `url.host` (fixing `localhost:11434`) and includes `api.mistral.ai`; cache bumped to `coocr-v6`.
+- Dead code and style cleanup: removed unused `docs/js/ui.js` and legacy `.validation-card` CSS rules, reused `escapeHtml` in `renderSimpleMarkdown`, replaced `&middot;` separators in `about.html`, `help.html` and `index.html`, updated `CLAUDE.md` theme and tree description, and deleted the reserved `nul` file.
+- `llm.js` deduplication: merged the three duplicated validation provider switches into `_callValidationProvider()`, fixing the missing `onStreamError` callback on stream fallback in explicit and fallback validation.
+- `validationResize.js`: fixed handle visibility when the middle section is hidden while outer sections are visible, and added `aria-valuenow` updates on visible separators.
+- PAGE-XML round trip: `PageXMLParser` now records region types, custom attributes, `ReadingOrder` and each line's parent `regionId`; `exportPageXml` re-emits original `TextRegion` elements, geometry, types and reading order when present.
+- Editor undo and empty-state buttons: `transcriptionComplete` preserves undo history so replacing a transcription can be undone; Transcribe, Describe and Export stay disabled until a document (or transcription for Export) is loaded.
+- i18n and tests: translated remaining strings in `components/transcription.js` and `components/thinking.js`, exported `I18nService` and switched `docs/tests/i18n.test.js` from a duplicated test class to the real module.
+- Deployment and CI: added `Containerfile`, `DEPLOYMENT.md` and `.github/workflows/ci.yml` running ESLint and Vitest.

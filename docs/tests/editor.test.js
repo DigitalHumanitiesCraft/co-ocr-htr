@@ -183,6 +183,21 @@ describe('Editor undo/redo shortcuts', () => {
     expect(event.defaultPrevented).toBe(false);
     expect(document.getElementById('transcriptionText').value).toBe('prima linea\nsecvnda linea');
   });
+
+  it('preserves undo history when a new transcription replaces existing text', () => {
+    const completeHandler = appState.addEventListener.mock.calls
+      .find(([eventName]) => eventName === 'transcriptionComplete')?.[1];
+    expect(completeHandler).toBeTypeOf('function');
+
+    mockState.transcription.raw = 'nova transcriptio';
+    completeHandler();
+
+    const editor = document.getElementById('transcriptionText');
+    expect(editor.value).toBe('nova transcriptio');
+
+    press(editor, { key: 'z' });
+    expect(editor.value).toBe('prima linea\nsecvnda linea');
+  });
 });
 
 describe('Editor change statistics', () => {

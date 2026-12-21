@@ -2,6 +2,7 @@
  * i18n Service Tests
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { I18nService } from '../js/services/i18n.js';
 
 // Mock fetch for loading dictionaries
 const EN_DICT = {
@@ -67,93 +68,15 @@ describe('I18nService', () => {
     let i18n, t;
 
     beforeEach(async () => {
-        // Reset localStorage mock
+        // Reset localStorage mock and browser language
         localStorageMock.clear();
         vi.clearAllMocks();
+        Object.defineProperty(window.navigator, 'language', {
+            value: 'en-US',
+            configurable: true
+        });
 
-        // Create fresh instance for testing
-        class TestI18n extends EventTarget {
-            constructor() {
-                super();
-                this._lang = 'en';
-                this._dictionaries = {};
-                this._initialized = false;
-            }
-
-            async init(lang) {
-                if (this._initialized) return;
-                const saved = localStorage.getItem('coocr:lang');
-                this._lang = lang || saved || 'en';
-                await this._loadDictionary(this._lang);
-                if (this._lang !== 'en') {
-                    await this._loadDictionary('en');
-                }
-                this._initialized = true;
-                this.translateDOM();
-            }
-
-            getLang() { return this._lang; }
-
-            async setLang(lang) {
-                if (!['en', 'de'].includes(lang)) return;
-                if (lang === this._lang) return;
-                await this._loadDictionary(lang);
-                this._lang = lang;
-                localStorage.setItem('coocr:lang', lang);
-                this.translateDOM();
-                this.dispatchEvent(new CustomEvent('languageChanged', { detail: { lang } }));
-            }
-
-            t(key, params) {
-                const value = this._resolve(key, this._lang)
-                    || this._resolve(key, 'en')
-                    || key;
-                if (!params) return value;
-                return value.replace(/\{(\w+)\}/g, (match, name) =>
-                    params[name] !== undefined ? String(params[name]) : match
-                );
-            }
-
-            translateDOM(root = document) {
-                root.querySelectorAll('[data-i18n]').forEach(el => {
-                    const key = el.getAttribute('data-i18n');
-                    if (key) el.textContent = this.t(key);
-                });
-                root.querySelectorAll('[data-i18n-title]').forEach(el => {
-                    const key = el.getAttribute('data-i18n-title');
-                    if (key) el.title = this.t(key);
-                });
-                root.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
-                    const key = el.getAttribute('data-i18n-placeholder');
-                    if (key) el.placeholder = this.t(key);
-                });
-            }
-
-            _resolve(key, lang) {
-                const dict = this._dictionaries[lang];
-                if (!dict) return null;
-                const parts = key.split('.');
-                let current = dict;
-                for (const part of parts) {
-                    if (current === null || typeof current !== 'object') return null;
-                    current = current[part];
-                }
-                return typeof current === 'string' ? current : null;
-            }
-
-            async _loadDictionary(lang) {
-                if (this._dictionaries[lang]) return;
-                try {
-                    const response = await fetch(`./i18n/${lang}.json`);
-                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                    this._dictionaries[lang] = await response.json();
-                } catch (_err) {
-                    this._dictionaries[lang] = {};
-                }
-            }
-        }
-
-        i18n = new TestI18n();
+        i18n = new I18nService();
         t = (key, params) => i18n.t(key, params);
     });
 

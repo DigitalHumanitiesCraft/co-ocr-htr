@@ -14,6 +14,12 @@
 
 import { appState } from '../state.js';
 import { FEATURE_FLAGS } from '../utils/constants.js';
+import { t } from '../services/i18n.js';
+
+function tr(key, fallback) {
+    const translated = t(key);
+    return translated === key ? fallback : translated;
+}
 
 class ThinkingPanel {
     constructor() {
@@ -79,15 +85,15 @@ class ThinkingPanel {
         if (!this._section) return;
 
         const operationLabels = {
-            transcription: 'Transcription',
-            validation: 'LLM Review',
-            description: 'Description'
+            transcription: tr('thinking.transcription', 'Transcription'),
+            validation: tr('thinking.validation', 'LLM Review'),
+            description: tr('thinking.description', 'Description')
         };
 
         const label = operationLabels[detail.operation] || detail.operation || 'LLM';
 
         if (this._header) {
-            this._header.textContent = `${label} -- LLM Thinking`;
+            this._header.textContent = `${label} -- ${tr('thinking.title', 'LLM Thinking')}`;
         }
 
         if (this._content) {
@@ -141,7 +147,7 @@ class ThinkingPanel {
         this._section.classList.add('thinking-error');
 
         if (this._header) {
-            const msg = detail.message || 'Stream error';
+            const msg = detail.message || tr('thinking.streamError', 'Stream error');
             this._header.textContent += ` -- ${msg}`;
         }
     }
@@ -167,7 +173,7 @@ class ThinkingPanel {
             this._content.textContent = '';
         }
         if (this._header) {
-            this._header.textContent = 'LLM Thinking';
+            this._header.textContent = tr('thinking.title', 'LLM Thinking');
         }
 
         this._userScrolledUp = false;

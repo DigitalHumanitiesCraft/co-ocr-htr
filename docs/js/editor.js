@@ -91,11 +91,13 @@ export function initEditor() {
     const container = getById('editorContent');
     if (!container) return;
 
-    // React to transcription updates
+    // React to transcription updates (keep undo history so replacing a transcription can be undone)
     appState.addEventListener('transcriptionComplete', () => {
         const state = appState.getState();
-        renderEditor(state.transcription);
-        pushHistory();
+        if (textarea) {
+            pushHistory();
+        }
+        renderEditor(state.transcription, { preserveHistory: true });
     });
 
     // React to document load (reset editor)
@@ -141,7 +143,7 @@ export function initEditor() {
 /**
  * Render the editor - simple textarea with the transcription text
  */
-function renderEditor(transcription) {
+function renderEditor(transcription, { preserveHistory = false } = {}) {
     const container = getById('editorContent');
     if (!container) return;
 
@@ -229,8 +231,10 @@ function renderEditor(transcription) {
             }
         });
 
-        // Initialize history with current text
-        clearHistory();
+        // Initialize or extend undo history with current text
+        if (!preserveHistory) {
+            clearHistory();
+        }
         pushHistory();
 
         // Save changes on input and update diff

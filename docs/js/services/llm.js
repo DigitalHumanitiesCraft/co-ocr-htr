@@ -963,74 +963,11 @@ class LLMService {
 
     const prompt = buildValidationPrompt(text, customPrompt);
     const model = this.getCurrentModel();
-    const useStream = streamOpts.stream && this._supportsThinking(this.activeProvider);
 
     try {
-      let response;
-      switch (this.activeProvider) {
-        case 'gemini':
-          if (useStream) {
-            try {
-              response = await this._callGeminiStream(apiKey, model, prompt, null, {
-                useThinking: true, thinkingLevel: 'high',
-                onThinkingChunk: streamOpts.onThinkingChunk,
-                timeoutMs: streamOpts.timeoutMs
-              });
-            } catch (streamError) {
-              if (!isStreamSpecificFailure(streamError)) throw streamError;
-              console.warn('[Gemini] Stream fallback in validate():', streamError.message);
-              streamOpts.onStreamError?.(streamError);
-              response = await this._callGemini(apiKey, model, prompt, null, {
-                useThinking: true, thinkingLevel: 'high'
-              });
-            }
-          } else {
-            response = await this._callGemini(apiKey, model, prompt, null, {
-              useThinking: true,
-              thinkingLevel: 'high'
-            });
-          }
-          break;
-        case 'openai':
-          response = await this._callOpenAI(apiKey, model, prompt);
-          break;
-        case 'anthropic':
-          if (useStream) {
-            try {
-              response = await this._callAnthropicStream(apiKey, model, prompt, null, {
-                onThinkingChunk: streamOpts.onThinkingChunk,
-                timeoutMs: streamOpts.timeoutMs
-              });
-            } catch (streamError) {
-              if (!isStreamSpecificFailure(streamError)) throw streamError;
-              console.warn('[Anthropic] Stream fallback in validate():', streamError.message);
-              streamOpts.onStreamError?.(streamError);
-              response = await this._callAnthropic(apiKey, model, prompt);
-            }
-          } else {
-            response = await this._callAnthropic(apiKey, model, prompt);
-          }
-          break;
-        case 'ollama':
-          if (useStream) {
-            try {
-              response = await this._callOllamaStream(model, prompt, null, {
-                onThinkingChunk: streamOpts.onThinkingChunk,
-                timeoutMs: streamOpts.timeoutMs
-              });
-            } catch (streamError) {
-              if (!isStreamSpecificFailure(streamError)) throw streamError;
-              console.warn('[Ollama] Stream fallback in validate():', streamError.message);
-              streamOpts.onStreamError?.(streamError);
-              response = await this._callOllama(model, prompt);
-            }
-          } else {
-            response = await this._callOllama(model, prompt);
-          }
-          break;
-        default:
-          throw new Error(`Provider ${this.activeProvider} not implemented`);
-      }
+      const response = await this._callValidationProvider(
+        this.activeProvider, apiKey, model, prompt, streamOpts, 'validate()'
+      );
 
       const result = this._parseValidationResponse(response);
       console.log(`[LLM] validate() OK, confidence=${result.confidence}`);
@@ -1038,6 +975,63 @@ class LLMService {
     } catch (error) {
       console.error(`[LLM] validate() FAILED:`, error.message);
       throw this._handleError(error);
+    }
+  }
+
+  /**
+   * Dispatch a text validation call to the given provider, with stream fallback
+   * when thinking streaming is requested and supported.
+   * @private
+   */
+  async _callValidationProvider(provider, apiKey, model, prompt, streamOpts = {}, contextLabel = 'validate()') {
+    const useStream = streamOpts.stream && this._supportsThinking(provider);
+    const withStreamFallback = async (label, streamCall, fallbackCall) => {
+      if (!useStream) return fallbackCall();
+      try {
+        return await streamCall();
+      } catch (streamError) {
+        if (!isStreamSpecificFailure(streamError)) throw streamError;
+        console.warn(`[${label}] Stream fallback in ${contextLabel}:`, streamError.message);
+        streamOpts.onStreamError?.(streamError);
+        return fallbackCall();
+      }
+    };
+
+    switch (provider) {
+      case 'gemini':
+        return withStreamFallback(
+          'Gemini',
+          () => this._callGeminiStream(apiKey, model, prompt, null, {
+            useThinking: true, thinkingLevel: 'high',
+            onThinkingChunk: streamOpts.onThinkingChunk,
+            timeoutMs: streamOpts.timeoutMs
+          }),
+          () => this._callGemini(apiKey, model, prompt, null, {
+            useThinking: true, thinkingLevel: 'high'
+          })
+        );
+      case 'openai':
+        return this._callOpenAI(apiKey, model, prompt);
+      case 'anthropic':
+        return withStreamFallback(
+          'Anthropic',
+          () => this._callAnthropicStream(apiKey, model, prompt, null, {
+            onThinkingChunk: streamOpts.onThinkingChunk,
+            timeoutMs: streamOpts.timeoutMs
+          }),
+          () => this._callAnthropic(apiKey, model, prompt)
+        );
+      case 'ollama':
+        return withStreamFallback(
+          'Ollama',
+          () => this._callOllamaStream(model, prompt, null, {
+            onThinkingChunk: streamOpts.onThinkingChunk,
+            timeoutMs: streamOpts.timeoutMs
+          }),
+          () => this._callOllama(model, prompt)
+        );
+      default:
+        throw new Error(`Provider ${provider} not supported for validation`);
     }
   }
 
@@ -1058,69 +1052,9 @@ class LLMService {
     }
 
     const prompt = buildValidationPrompt(text, customPrompt);
-    const useStream = streamOpts.stream && this._supportsThinking(provider);
-
-    let response;
-    switch (provider) {
-      case 'gemini':
-        if (useStream) {
-          try {
-            response = await this._callGeminiStream(apiKey, model, prompt, null, {
-              useThinking: true, thinkingLevel: 'high',
-              onThinkingChunk: streamOpts.onThinkingChunk,
-              timeoutMs: streamOpts.timeoutMs
-            });
-          } catch (streamError) {
-            if (!isStreamSpecificFailure(streamError)) throw streamError;
-            console.warn('[Gemini] Stream fallback in explicit validate():', streamError.message);
-            response = await this._callGemini(apiKey, model, prompt, null, {
-              useThinking: true, thinkingLevel: 'high'
-            });
-          }
-        } else {
-          response = await this._callGemini(apiKey, model, prompt, null, {
-            useThinking: true, thinkingLevel: 'high'
-          });
-        }
-        break;
-      case 'openai':
-        response = await this._callOpenAI(apiKey, model, prompt);
-        break;
-      case 'anthropic':
-        if (useStream) {
-          try {
-            response = await this._callAnthropicStream(apiKey, model, prompt, null, {
-              onThinkingChunk: streamOpts.onThinkingChunk,
-              timeoutMs: streamOpts.timeoutMs
-            });
-          } catch (streamError) {
-            if (!isStreamSpecificFailure(streamError)) throw streamError;
-            console.warn('[Anthropic] Stream fallback in explicit validate():', streamError.message);
-            response = await this._callAnthropic(apiKey, model, prompt);
-          }
-        } else {
-          response = await this._callAnthropic(apiKey, model, prompt);
-        }
-        break;
-      case 'ollama':
-        if (useStream) {
-          try {
-            response = await this._callOllamaStream(model, prompt, null, {
-              onThinkingChunk: streamOpts.onThinkingChunk,
-              timeoutMs: streamOpts.timeoutMs
-            });
-          } catch (streamError) {
-            if (!isStreamSpecificFailure(streamError)) throw streamError;
-            console.warn('[Ollama] Stream fallback in explicit validate():', streamError.message);
-            response = await this._callOllama(model, prompt);
-          }
-        } else {
-          response = await this._callOllama(model, prompt);
-        }
-        break;
-      default:
-        throw new Error(`Validation provider ${provider} not supported`);
-    }
+    const response = await this._callValidationProvider(
+      provider, apiKey, model, prompt, streamOpts, 'explicit validate()'
+    );
 
     const result = this._parseValidationResponse(response);
     result.validationProvider = {
@@ -1139,78 +1073,14 @@ class LLMService {
   async _validateWithFallback(text, customPrompt, fallback, streamOpts = {}) {
     const prompt = buildValidationPrompt(text, customPrompt);
     const { provider, model } = fallback;
-    const useStream = streamOpts.stream && this._supportsThinking(provider);
+    const apiKey = this.providers[provider]?.apiKey;
 
     console.log(`[LLM] _validateWithFallback() provider=${provider} model=${model}`);
 
     try {
-      let response;
-      switch (provider) {
-        case 'gemini': {
-          const apiKey = this.providers.gemini.apiKey;
-          if (useStream) {
-            try {
-              response = await this._callGeminiStream(apiKey, model, prompt, null, {
-                useThinking: true, thinkingLevel: 'high',
-                onThinkingChunk: streamOpts.onThinkingChunk,
-                timeoutMs: streamOpts.timeoutMs
-              });
-            } catch (streamError) {
-              if (!isStreamSpecificFailure(streamError)) throw streamError;
-              console.warn('[Gemini] Stream fallback in _validateWithFallback():', streamError.message);
-              response = await this._callGemini(apiKey, model, prompt, null, {
-                useThinking: true, thinkingLevel: 'high'
-              });
-            }
-          } else {
-            response = await this._callGemini(apiKey, model, prompt, null, {
-              useThinking: true, thinkingLevel: 'high'
-            });
-          }
-          break;
-        }
-        case 'openai': {
-          const apiKey = this.providers.openai.apiKey;
-          response = await this._callOpenAI(apiKey, model, prompt);
-          break;
-        }
-        case 'anthropic': {
-          const apiKey = this.providers.anthropic.apiKey;
-          if (useStream) {
-            try {
-              response = await this._callAnthropicStream(apiKey, model, prompt, null, {
-                onThinkingChunk: streamOpts.onThinkingChunk,
-                timeoutMs: streamOpts.timeoutMs
-              });
-            } catch (streamError) {
-              if (!isStreamSpecificFailure(streamError)) throw streamError;
-              console.warn('[Anthropic] Stream fallback in _validateWithFallback():', streamError.message);
-              response = await this._callAnthropic(apiKey, model, prompt);
-            }
-          } else {
-            response = await this._callAnthropic(apiKey, model, prompt);
-          }
-          break;
-        }
-        case 'ollama':
-          if (useStream) {
-            try {
-              response = await this._callOllamaStream(model, prompt, null, {
-                onThinkingChunk: streamOpts.onThinkingChunk,
-                timeoutMs: streamOpts.timeoutMs
-              });
-            } catch (streamError) {
-              if (!isStreamSpecificFailure(streamError)) throw streamError;
-              console.warn('[Ollama] Stream fallback in _validateWithFallback():', streamError.message);
-              response = await this._callOllama(model, prompt);
-            }
-          } else {
-            response = await this._callOllama(model, prompt);
-          }
-          break;
-        default:
-          throw new Error(`Fallback provider ${provider} not implemented`);
-      }
+      const response = await this._callValidationProvider(
+        provider, apiKey, model, prompt, streamOpts, '_validateWithFallback()'
+      );
 
       const result = this._parseValidationResponse(response);
       result.fallbackUsed = { provider, model, name: fallback.name };

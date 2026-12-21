@@ -665,6 +665,8 @@ class AppState extends EventTarget {
       model: data.model || '',
       raw,
       segments,
+      pageRegions: data.pageRegions || [],
+      readingOrder: data.readingOrder || [],
       columns,
       lines: this._segmentsToLines(segments)
     };

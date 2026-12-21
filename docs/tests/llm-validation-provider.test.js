@@ -155,6 +155,24 @@ describe('Validation Provider Configuration', () => {
         expect.objectContaining({ useThinking: true, thinkingLevel: 'high' })
       );
     });
+
+    test('should invoke onStreamError on stream fallback in explicit validation provider', async () => {
+      llmService.setProvider('mistral');
+      llmService.setModel('mistral-ocr-latest');
+      llmService.setValidationProvider('gemini', 'gemini-3-flash-preview');
+      llmService.setApiKey('gemini', 'main-key');
+
+      const streamErr = new Error('Stream interrupted');
+      llmService._callGeminiStream = vi.fn().mockRejectedValue(streamErr);
+      llmService._callGemini = vi.fn().mockResolvedValue('{"confidence": "confident", "summary": "OK", "issues": []}');
+
+      const onStreamError = vi.fn();
+      const result = await llmService.validate('test text', { stream: true, onStreamError });
+
+      expect(onStreamError).toHaveBeenCalledWith(streamErr);
+      expect(llmService._callGemini).toHaveBeenCalled();
+      expect(result.validationProvider.explicit).toBe(true);
+    });
   });
 
   describe('isOcrOnlyModel', () => {

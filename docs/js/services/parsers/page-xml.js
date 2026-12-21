@@ -50,8 +50,9 @@ class PageXMLParser {
         // Extract image filename
         const imageFilename = page?.getAttribute('imageFilename') || '';
 
-        // Extract text regions and lines
+        // Extract text regions, reading order and lines
         const regions = this.extractRegions(doc, pageDimensions);
+        const readingOrder = this.extractReadingOrder(doc);
         const segments = this.extractSegments(doc, pageDimensions);
 
         return {
@@ -59,6 +60,7 @@ class PageXMLParser {
             pageDimensions,
             imageFilename,
             regions,
+            readingOrder,
             segments,
             raw: xmlString
         };
@@ -114,12 +116,30 @@ class PageXMLParser {
             regions.push({
                 id,
                 type: 'TextRegion',
+                regionType: region.getAttribute('type') || '',
+                custom: region.getAttribute('custom') || '',
                 bounds,
                 polygon: points
             });
         });
 
         return regions;
+    }
+
+    /**
+     * Extract ReadingOrder RegionRefIndexed entries from PAGE-XML
+     * @param {Document} doc - Parsed XML document
+     * @returns {Array<{index: number, regionRef: string}>}
+     */
+    extractReadingOrder(doc) {
+        const refs = this.findElements(doc, 'RegionRefIndexed');
+        return refs
+            .map((el, i) => ({
+                index: parseInt(el.getAttribute('index') ?? String(i), 10),
+                regionRef: el.getAttribute('regionRef') || ''
+            }))
+            .filter(entry => entry.regionRef)
+            .sort((a, b) => a.index - b.index);
     }
 
     /**
@@ -132,8 +152,25 @@ class PageXMLParser {
         const segments = [];
         const textLines = this.findElements(doc, 'TextLine');
 
+        const textRegions = this.findElements(doc, 'TextRegion');
+        const regionIds = new Map();
+        textRegions.forEach((region, idx) => {
+            regionIds.set(region, region.getAttribute('id') || `region_${idx}`);
+        });
+
         textLines.forEach((line, index) => {
             const id = line.getAttribute('id') || `line_${index}`;
+
+            // Track parent TextRegion id for lossless PAGE-XML export
+            let regionId = '';
+            let parent = line.parentElement;
+            while (parent) {
+                if (regionIds.has(parent)) {
+                    regionId = regionIds.get(parent);
+                    break;
+                }
+                parent = parent.parentElement;
+            }
 
             // Get coordinates
             const coords = this.findElement(line, 'Coords');
@@ -152,6 +189,7 @@ class PageXMLParser {
 
             segments.push({
                 id,
+                regionId,
                 lineNumber: index + 1,
                 text,
                 confidence,
@@ -390,6 +428,8 @@ export function importPageXML(content, filename = '') {
         model: 'import',
         raw: parsed.segments.map(seg => seg.text).join('\n'),
         segments: parsed.segments,
+        pageRegions: parsed.regions,
+        readingOrder: parsed.readingOrder,
         columns: []
     });
 

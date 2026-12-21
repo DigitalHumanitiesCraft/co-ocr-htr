@@ -4,7 +4,7 @@
  */
 
 // Bumping the version makes browsers install this worker and drop the old cache.
-const CACHE_VERSION = 'coocr-v5';
+const CACHE_VERSION = 'coocr-v6';
 
 // Static assets to cache on install
 const STATIC_ASSETS = [
@@ -13,6 +13,7 @@ const STATIC_ASSETS = [
     './help.html',
     './about.html',
     './manifest.json',
+    './favicon.svg',
     // CSS
     './css/variables.css',
     './css/base.css',
@@ -29,13 +30,15 @@ const STATIC_ASSETS = [
     './js/state.js',
     './js/editor.js',
     './js/viewer.js',
-    './js/ui.js',
+    './js/pwa.js',
     // JavaScript - Services
     './js/services/storage.js',
     './js/services/llm.js',
     './js/services/export.js',
     './js/services/validation.js',
     './js/services/samples.js',
+    './js/services/i18n.js',
+    './js/services/postprocess.js',
     // JavaScript - Parsers
     './js/services/parsers/page-xml.js',
     './js/services/parsers/mets-xml.js',
@@ -43,12 +46,24 @@ const STATIC_ASSETS = [
     './js/components/dialogs.js',
     './js/components/upload.js',
     './js/components/transcription.js',
+    './js/components/description.js',
     './js/components/validation.js',
     './js/components/context.js',
+    './js/components/thinking.js',
+    './js/components/batch-progress.js',
     // JavaScript - Utils
     './js/utils/constants.js',
     './js/utils/dom.js',
     './js/utils/textFormatting.js',
+    './js/utils/iiifLabel.js',
+    './js/utils/lineAlign.js',
+    './js/utils/osdSvgOverlay.js',
+    './js/utils/panelResize.js',
+    './js/utils/tooltips.js',
+    './js/utils/validationResize.js',
+    // Translations
+    './i18n/de.json',
+    './i18n/en.json',
     // Assets
     './assets/logo.png',
     './assets/logo-icon.png',
@@ -66,6 +81,7 @@ const API_HOSTS = [
     'generativelanguage.googleapis.com',
     'api.openai.com',
     'api.anthropic.com',
+    'api.mistral.ai',
     'localhost:11434'  // Ollama
 ];
 
@@ -122,8 +138,8 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
     const url = new URL(event.request.url);
 
-    // Skip API calls - let them go to network
-    if (API_HOSTS.some(host => url.hostname.includes(host))) {
+    // Skip API calls - let them go to network (url.host includes port for localhost:11434)
+    if (API_HOSTS.some(host => url.host.includes(host))) {
         return;
     }
 

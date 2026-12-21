@@ -131,8 +131,8 @@ class TranscriptionManager {
                         <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
                         <polyline points="22 4 12 14.01 9 11.01"></polyline>
                     </svg>
-                    <span>Model: <strong>${escapeHtml(model)}</strong> (${escapeHtml(provider)})</span>
-                    <button type="button" class="btn-link" id="changeModelBtn">change</button>
+                    <span>${escapeHtml(t('dynamic.modelLabel'))}: <strong>${escapeHtml(model)}</strong> (${escapeHtml(provider)})</span>
+                    <button type="button" class="btn-link" id="changeModelBtn">${escapeHtml(t('dynamic.change'))}</button>
                 </div>
             `;
             // Bind change model button
@@ -151,7 +151,7 @@ class TranscriptionManager {
                         <line x1="12" y1="8" x2="12" y2="12"></line>
                         <line x1="12" y1="16" x2="12.01" y2="16"></line>
                     </svg>
-                    <span>API key for <strong>${escapeHtml(provider)}</strong> required</span>
+                    <span>${escapeHtml(t('dynamic.apiKeyRequiredFor', { provider }))}</span>
                     <button type="button" class="btn btn-secondary btn-sm" id="configureApiBtn">${t('dynamic.configure')}</button>
                 </div>
             `;

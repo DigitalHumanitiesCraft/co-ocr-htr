@@ -616,7 +616,17 @@
     "loadingFile": "Loading file...",
     "failedLoadImage": "Failed to load image",
     "failedReadFile": "Failed to read file",
-    "failedReadXML": "Failed to read XML file"
+    "failedReadXML": "Failed to read XML file",
+    "modelLabel": "Model",
+    "change": "change",
+    "apiKeyRequiredFor": "API key for {provider} required"
+  },
+  "thinking": {
+    "title": "LLM Thinking",
+    "transcription": "Transcription",
+    "validation": "LLM Review",
+    "description": "Description",
+    "streamError": "Stream error"
   },
   "language": {
     "switcher": "Language",

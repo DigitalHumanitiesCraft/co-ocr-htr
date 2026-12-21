@@ -216,7 +216,8 @@ class I18nService extends EventTarget {
     }
 }
 
-// Export singleton
+// Export class and singleton
+export { I18nService };
 export const i18n = new I18nService();
 
 // Convenience shorthand

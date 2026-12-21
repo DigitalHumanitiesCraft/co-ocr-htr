@@ -116,3 +116,67 @@ describe('PAGE-XML round trip with a line inserted in the editor', () => {
     expect(xml).toMatch(/<TextLine id="line_3">\s*<TextEquiv/);
   });
 });
+
+describe('PAGE-XML multi-region geometry, type and reading order round trip', () => {
+  it('preserves TextRegion polygons, region types, reading order and line membership', () => {
+    const multiRegionXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PcGts xmlns="http://schema.primaresearch.org/PAGE/gts/pagecontent/2019-07-15">
+  <Page imageFilename="folio.jpg" imageWidth="2000" imageHeight="3000">
+    <ReadingOrder>
+      <OrderedGroup id="ro_1">
+        <RegionRefIndexed index="0" regionRef="r_head"/>
+        <RegionRefIndexed index="1" regionRef="r_body"/>
+      </OrderedGroup>
+    </ReadingOrder>
+    <TextRegion id="r_head" type="heading">
+      <Coords points="100,50 1900,50 1900,200 100,200"/>
+      <TextLine id="tl_head">
+        <Coords points="120,80 1800,80 1800,160 120,160"/>
+        <TextEquiv><Unicode>Capitel I</Unicode></TextEquiv>
+      </TextLine>
+    </TextRegion>
+    <TextRegion id="r_body" type="paragraph">
+      <Coords points="100,250 1900,250 1900,2800 100,2800"/>
+      <TextLine id="tl_body_1">
+        <Coords points="120,300 1800,300 1800,380 120,380"/>
+        <TextEquiv><Unicode>Erste Zeile</Unicode></TextEquiv>
+      </TextLine>
+    </TextRegion>
+  </Page>
+</PcGts>`;
+
+    const parser = new PageXMLParser();
+    const imported = parser.parse(multiRegionXml);
+    appState.setDocument({ name: 'folio.jpg', type: 'image/jpeg' }, '');
+    appState.setTranscription({
+      provider: 'page-xml',
+      model: 'import',
+      segments: imported.segments,
+      pageRegions: imported.regions,
+      readingOrder: imported.readingOrder
+    });
+
+    const exportedXml = new ExportService().exportPageXml(appState.getState());
+    const reparsed = parser.parse(exportedXml);
+
+    expect(reparsed.readingOrder).toEqual([
+      { index: 0, regionRef: 'r_head' },
+      { index: 1, regionRef: 'r_body' }
+    ]);
+    expect(reparsed.regions).toHaveLength(2);
+    expect(reparsed.regions[0]).toMatchObject({
+      id: 'r_head',
+      regionType: 'heading',
+      polygon: '100,50 1900,50 1900,200 100,200'
+    });
+    expect(reparsed.regions[1]).toMatchObject({
+      id: 'r_body',
+      regionType: 'paragraph',
+      polygon: '100,250 1900,250 1900,2800 100,2800'
+    });
+    expect(reparsed.segments.map(s => [s.id, s.regionId])).toEqual([
+      ['tl_head', 'r_head'],
+      ['tl_body_1', 'r_body']
+    ]);
+  });
+});

@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Vitest runs from docs/ (vitest.config.js); import.meta.url is not a file URL under jsdom
@@ -59,5 +59,26 @@ describe('service worker fetch', () => {
     const old = { body: 'old' };
     const { listeners } = loadWorker({ cached: old, network: async () => { throw new TypeError('offline'); } });
     expect(await fire(listeners, 'https://example.org/js/main.js')).toBe(old);
+  });
+
+  it('should only precache existing files and include i18n and core modules', () => {
+    const match = SW_SOURCE.match(/const STATIC_ASSETS = \[([\s\S]*?)\];/);
+    expect(match).not.toBeNull();
+    const assets = [...match[1].matchAll(/'(\.\/[^']*)'/g)].map(m => m[1]);
+    expect(assets).toContain('./js/services/i18n.js');
+    expect(assets).toContain('./i18n/de.json');
+    expect(assets).toContain('./i18n/en.json');
+    expect(assets).not.toContain('./js/ui.js');
+    for (const rel of assets) {
+      if (rel === './') continue;
+      expect(existsSync(join(process.cwd(), rel)), `missing precache asset ${rel}`).toBe(true);
+    }
+  });
+
+  it('should skip API hosts including Ollama with port and Mistral', () => {
+    const { listeners, env } = loadWorker({ cached: null, network: async () => fresh });
+    env.self.location.origin = 'http://localhost:11434';
+    expect(fire(listeners, 'http://localhost:11434/api/generate')).toBeUndefined();
+    expect(fire(listeners, 'https://api.mistral.ai/v1/ocr')).toBeUndefined();
   });
 });

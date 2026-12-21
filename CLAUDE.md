@@ -28,7 +28,7 @@ See [VISION.md](knowledge/VISION.md) for details.
 | Storage | LocalStorage + IndexedDB (v2) |
 | API | Fetch API (Gemini, OpenAI, Anthropic, Mistral, Azure Mistral, Ollama) |
 | i18n | JSON dictionaries (DE/EN switchable) |
-| UI | Plain HTML/CSS, Dark Mode, Glass Morphism |
+| UI | Plain HTML/CSS, Warm Editorial Light Theme |
 | Hosting | GitHub Pages (`docs/` folder) |
 
 ## Project Structure
@@ -54,7 +54,7 @@ co-ocr-htr/
 │   ├── css/               # styles.css imports variables, base, layout, components,
 │   │                      # viewer, editor, validation, dialogs
 │   ├── js/
-│   │   ├── main.js, state.js, viewer.js, editor.js, ui.js, pwa.js
+│   │   ├── main.js, state.js, viewer.js, editor.js, pwa.js
 │   │   ├── components/    # UI components
 │   │   ├── utils/         # Shared utilities
 │   │   └── services/      # LLM, i18n, storage, validation, export, post-processing, parsers/

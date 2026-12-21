@@ -43,9 +43,22 @@ function saveRatios() {
 }
 
 function updateHandleVisibility() {
-    // Handle 0: between sections[0] (thinking) and sections[1] (ruleBased)
+    // Handle 0 sits between sections[0] and sections[1]; when section[1] is hidden
+    // but both outer sections (0 and 2) are visible, handle 0 bridges 0 and 2.
+    if (!sections[0].hidden && sections[1].hidden && !sections[2].hidden) {
+        handles[0].hidden = false;
+        handles[0].dataset.aboveIdx = '0';
+        handles[0].dataset.belowIdx = '2';
+        handles[1].hidden = true;
+        return;
+    }
+
+    handles[0].dataset.aboveIdx = '0';
+    handles[0].dataset.belowIdx = '1';
     handles[0].hidden = sections[0].hidden || sections[1].hidden;
-    // Handle 1: between sections[1] (ruleBased) and sections[2] (llmReview)
+
+    handles[1].dataset.aboveIdx = '1';
+    handles[1].dataset.belowIdx = '2';
     handles[1].hidden = sections[1].hidden || sections[2].hidden;
 }
 
@@ -64,16 +77,26 @@ function applyRatios() {
     // No resizing needed for 0 or 1 visible section
     if (visibleIndices.length <= 1) return;
 
+    // Normalize visible ratios
+    const totalRatio = visibleIndices.reduce((sum, i) => sum + ratios[i], 0);
+    if (totalRatio <= 0) return;
+
+    // Keep WAI-ARIA window splitter value in sync with visible share above each handle
+    for (const handle of handles) {
+        if (handle.hidden) continue;
+        const aboveIdx = Number(handle.dataset.aboveIdx);
+        const shareAbove = visibleIndices
+            .filter(i => i <= aboveIdx)
+            .reduce((sum, i) => sum + ratios[i], 0);
+        handle.setAttribute('aria-valuenow', String(Math.round((shareAbove / totalRatio) * 100)));
+    }
+
     // Calculate available height (container height minus visible handle heights)
     const visibleHandles = handles.filter(h => !h.hidden);
     const handleTotalHeight = visibleHandles.reduce((sum, h) => sum + h.offsetHeight, 0);
     const availableHeight = container.clientHeight - handleTotalHeight;
 
     if (availableHeight <= 0) return;
-
-    // Normalize visible ratios
-    const totalRatio = visibleIndices.reduce((sum, i) => sum + ratios[i], 0);
-    if (totalRatio <= 0) return;
 
     for (const i of visibleIndices) {
         const fraction = ratios[i] / totalRatio;

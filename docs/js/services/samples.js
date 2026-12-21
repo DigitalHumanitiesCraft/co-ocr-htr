@@ -146,6 +146,8 @@ class SamplesService {
                     if (parsed.segments?.length > 0) {
                         appState.setTranscription({
                             segments: parsed.segments,
+                            pageRegions: parsed.regions,
+                            readingOrder: parsed.readingOrder,
                             columns: parsed.columns || [],
                             provider: 'PAGE-XML Import',
                             model: 'Transkribus'
@@ -237,6 +239,8 @@ class SamplesService {
                 if (!parsed.segments?.length) return;
                 const transcription = {
                     segments: parsed.segments,
+                    pageRegions: parsed.regions,
+                    readingOrder: parsed.readingOrder,
                     columns: parsed.columns || [],
                     raw: parsed.segments.map(seg => seg.text || '').join('\n'),
                     provider: 'PAGE-XML Import',

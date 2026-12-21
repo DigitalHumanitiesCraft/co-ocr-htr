@@ -365,6 +365,9 @@ class ExportService {
         const imageWidth = state.image?.naturalWidth || state.document?.width || 0;
         const imageHeight = state.image?.naturalHeight || state.document?.height || 0;
 
+        const pageRegions = state.transcription?.pageRegions || [];
+        const readingOrder = state.transcription?.readingOrder || [];
+
         const lines = [
             '<?xml version="1.0" encoding="UTF-8"?>',
             '<PcGts xmlns="http://schema.primaresearch.org/PAGE/gts/pagecontent/2019-07-15"',
@@ -375,16 +378,24 @@ class ExportService {
             `    <Created>${timestamp}</Created>`,
             `    <LastChange>${timestamp}</LastChange>`,
             '  </Metadata>',
-            `  <Page imageFilename="${this.escapeXml(filename)}" imageWidth="${imageWidth}" imageHeight="${imageHeight}">`,
-            '    <TextRegion id="region_0" type="paragraph">',
-            '      <Coords points="0,0 ' + imageWidth + ',0 ' + imageWidth + ',' + imageHeight + ' 0,' + imageHeight + '"/>',
+            `  <Page imageFilename="${this.escapeXml(filename)}" imageWidth="${imageWidth}" imageHeight="${imageHeight}">`
         ];
+
+        if (readingOrder.length > 0) {
+            lines.push('    <ReadingOrder>');
+            lines.push('      <OrderedGroup id="ro_1" caption="Regions reading order">');
+            readingOrder.forEach((entry, idx) => {
+                const orderIdx = Number.isInteger(entry.index) ? entry.index : idx;
+                lines.push(`        <RegionRefIndexed index="${orderIdx}" regionRef="${this.escapeXml(entry.regionRef)}"/>`);
+            });
+            lines.push('      </OrderedGroup>');
+            lines.push('    </ReadingOrder>');
+        }
 
         // Kept ids stay, generated ids must not collide with them (e.g. a re-imported line_3)
         const usedIds = new Set(segments.map(seg => seg.id).filter(Boolean));
 
-        // Add text lines
-        segments.forEach((segment, index) => {
+        const appendTextLine = (segment, index) => {
             let lineId = segment.id;
             if (!lineId) {
                 lineId = `line_${index + 1}`;
@@ -414,9 +425,38 @@ class ExportService {
             lines.push(`          <Unicode>${text}</Unicode>`);
             lines.push('        </TextEquiv>');
             lines.push('      </TextLine>');
-        });
+        };
 
-        lines.push('    </TextRegion>');
+        if (pageRegions.length > 0) {
+            const byRegion = new Map(pageRegions.map(r => [r.id, []]));
+            let lastRegionId = pageRegions[0].id;
+            segments.forEach((segment, index) => {
+                const targetId = segment.regionId && byRegion.has(segment.regionId)
+                    ? segment.regionId
+                    : lastRegionId;
+                lastRegionId = targetId;
+                byRegion.get(targetId).push({ segment, index });
+            });
+
+            pageRegions.forEach(region => {
+                const typeAttr = region.regionType ? ` type="${this.escapeXml(region.regionType)}"` : '';
+                const customAttr = region.custom ? ` custom="${this.escapeXml(region.custom)}"` : '';
+                lines.push(`    <TextRegion id="${this.escapeXml(region.id)}"${typeAttr}${customAttr}>`);
+                if (region.polygon) {
+                    lines.push(`      <Coords points="${this.escapeXml(region.polygon)}"/>`);
+                }
+                for (const { segment, index } of byRegion.get(region.id)) {
+                    appendTextLine(segment, index);
+                }
+                lines.push('    </TextRegion>');
+            });
+        } else {
+            lines.push('    <TextRegion id="region_0" type="paragraph">');
+            lines.push('      <Coords points="0,0 ' + imageWidth + ',0 ' + imageWidth + ',' + imageHeight + ' 0,' + imageHeight + '"/>');
+            segments.forEach((segment, index) => appendTextLine(segment, index));
+            lines.push('    </TextRegion>');
+        }
+
         lines.push('  </Page>');
         lines.push('</PcGts>');
 
