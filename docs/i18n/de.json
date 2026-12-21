@@ -397,6 +397,7 @@
     },
     "exportedPages": "{count} Seiten als {filename} exportiert",
     "exportFailed": "Export fehlgeschlagen: {message}",
+    "pageXmlOrderUnsupported": "In {name} fehlt eine Textregion oder die PAGE-Lesereihenfolge lässt sich nicht ausgeben. Bewahren Sie das Original auf und prüfen Sie Gruppen und Regionsverweise.",
     "loadedFile": "Geladen: {name}",
     "loadedPageXML": "PAGE-XML geladen: {name}",
     "pageXmlInvalid": "{name} ist kein wohlgeformtes XML und wurde nicht importiert.",

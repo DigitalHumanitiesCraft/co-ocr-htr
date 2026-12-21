@@ -698,6 +698,21 @@ class AppState extends EventTarget {
     this._scheduleAutoSave();
   }
 
+  // Only inserted lines may change block. Keep source membership distinct
+  // so removing a manual choice restores the automatic boundary rule.
+  assignPageRegion(index, regionId) {
+    const { segments, pageRegions } = this.data.transcription;
+    const segment = segments[index];
+    if (!Number.isInteger(index) || !segment || segment.regionId || segment.id ||
+        !pageRegions?.length || (regionId !== '' && !pageRegions.some(region => region.id === regionId))) {
+      throw new Error('Invalid PAGE line or region');
+    }
+    if (regionId) segment.assignedRegionId = regionId;
+    else delete segment.assignedRegionId;
+    this.data.meta.updatedAt = new Date().toISOString();
+    this._scheduleAutoSave();
+  }
+
   /**
    * Set batch transcriptions for all pages
    * @param {Array} results - Array of transcription results per page
@@ -1016,6 +1031,7 @@ class AppState extends EventTarget {
 
       if (previous.id) next.id = previous.id;
       if (previous.regionId) next.regionId = previous.regionId;
+      if (previous.assignedRegionId) next.assignedRegionId = previous.assignedRegionId;
       if ('conf' in previous) next.conf = previous.conf;
       if (previous.confidence) next.confidence = previous.confidence;
       if (previous.polygon) next.polygon = previous.polygon;

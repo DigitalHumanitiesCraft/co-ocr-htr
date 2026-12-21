@@ -397,6 +397,7 @@
     },
     "exportedPages": "Exported {count} pages as {filename}",
     "exportFailed": "Export failed: {message}",
+    "pageXmlOrderUnsupported": "{name} has a missing text region or an unsupported PAGE reading order. Keep the original XML and check the groups and region references.",
     "loadedFile": "Loaded: {name}",
     "loadedPageXML": "Loaded PAGE-XML: {name}",
     "pageXmlInvalid": "{name} is not well-formed XML and was not imported.",

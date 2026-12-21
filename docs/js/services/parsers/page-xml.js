@@ -130,19 +130,29 @@ class PageXMLParser {
     }
 
     /**
-     * Extract ReadingOrder RegionRefIndexed entries from PAGE-XML
-     * @param {Document} doc - Parsed XML document
-     * @returns {Array<{index: number, regionRef: string}>}
+     * Indices are local to the parent group. Keep that tree as plain data
+     * so a session can pass through IndexedDB without storing DOM nodes.
      */
     extractReadingOrder(doc) {
-        const refs = this.findElements(doc, 'RegionRefIndexed');
-        return refs
-            .map((el, i) => ({
-                index: parseInt(el.getAttribute('index') ?? String(i), 10),
-                regionRef: el.getAttribute('regionRef') || ''
-            }))
-            .filter(entry => entry.regionRef)
-            .sort((a, b) => a.index - b.index);
+        const orders = this.findElements(doc, 'ReadingOrder');
+        if (!orders.length) return [];
+        if (orders.length > 1) return { unsupported: true };
+        const read = (element, depth) => {
+            if (depth > 64 || element.namespaceURI !== orders[0].namespaceURI ||
+                Array.from(element.childNodes).some(child =>
+                    (child.nodeType === 3 || child.nodeType === 4) && child.textContent.trim())) {
+                return { unsupported: true };
+            }
+            const attributes = Array.from(element.attributes)
+                .filter(attr => attr.namespaceURI !== 'http://www.w3.org/2000/xmlns/')
+                .map(attr => [attr.name, attr.value]);
+            return {
+                name: element.localName,
+                attributes: Object.fromEntries(attributes),
+                children: Array.from(element.children, child => read(child, depth + 1))
+            };
+        };
+        return read(orders[0], 0);
     }
 
     /**

@@ -43,6 +43,7 @@ coOCR/HTR provides:
 - **RTL Script Support**: Automatic detection and display for Arabic, Hebrew, and other RTL scripts
 - **Batch Processing**: Transcribe and validate single pages or entire multi-page documents
 - **PAGE-XML Import**: Compatible with Transkribus exports
+- **PAGE text regions**: Keep ordered and unordered groups of text regions through corrections. For new lines, use the [local region assignment tool](knowledge/DATA-SCHEMA.md#assigning-an-inserted-line-locally) to specify the target block. Keep the original XML for graphics and unsupported metadata.
 - **METS-XML Support**: Parse multi-page documents from METS metadata
 - **Internationalization**: German/English UI with runtime language switching
 - **Welcome Overlay**: First-visit onboarding with workflow overview

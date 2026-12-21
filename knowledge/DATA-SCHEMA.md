@@ -81,7 +81,25 @@ A segment's `regionId` identifies its source text block. The page record keeps `
 
 Test a page with a heading and a paragraph. Correct the paragraph, switch pages, reopen the project and export PAGE-XML. Check both the text and the region IDs. A line inserted between blocks is assigned to the preceding block, or the first block at the start. Check the boundary against the image. A legacy page without stored layout uses one paragraph. Preserve existing corrections before reimporting a source.
 
-The export reconstructs a flat reading order. Keep the original file for nested groups, non-text regions and metadata outside this representation.
+Each index belongs to the ordered group that contains it. For example, an unordered group can contain two ordered groups whose numbering both starts at zero. The editor keeps the nested group structure, group IDs and references separately from the sequence of text lines. A page saved with an earlier version may hold only a flat list of references. Its export can recover that list, but the original file is needed to reconstruct any lost groups.
+
+PAGE export stops when a reference points outside the exported text regions, a group contains duplicate indices, or the tree contains unsupported metadata. This applies to each page in a ZIP. Keep the original file for graphics and other non-text regions. An operator can still export corrected text separately when PAGE export is blocked.
+
+### Assigning an inserted line locally
+
+The local [assignment tool](../tools/assign-regions.mjs) uses the editor's parser, line alignment and PAGE exporter. Keep the original PAGE file, the corrected UTF-8 transcription with one line per source line and a JSON array of assignments together. Use a copy outside the repository. A reviewer checks the image and specifies the one-based line number in the corrected text, its exact wording and the ID of an existing text region. For example, an insertion on the second line of the Wecker sample can be assigned to the second block.
+
+```json
+[{"line":2,"expected":"[neu]","regionId":"r_4_1"}]
+```
+
+With the project's development dependencies installed under `docs/`, run from the repository root.
+
+```sh
+node tools/assign-regions.mjs source.xml corrected.txt assignments.json output.xml
+```
+
+This writes a new file and leaves the browser project untouched. The tool rejects an existing output path, changed wording, duplicate line assignments and changes to a line with a source ID. A manual assignment changes the block in which the exporter writes the line. It supplies no coordinates. Other insertions follow the automatic rule. Review the grouping on reimport, especially after inserting and deleting lines in the same passage, where the alignment can lose its source match.
 
 ### Validation Result
 
@@ -226,7 +244,7 @@ PAGE-XML is the standard format from tools like Transkribus and PyLaia. The pars
 | TextLine/Coords@points | bounds | Polygon to bounding box (min/max) |
 | TextLine/TextEquiv/Unicode | text | Direct copy |
 | TranskribusMetadata@status | confidence | FINAL→certain, IN_PROGRESS→likely, NEW→uncertain |
-| ReadingOrder/index | lineNumber | Sequence number |
+| ReadingOrder | readingOrder | Ordered and unordered groups with local indices and references to text regions |
 
 ### Coordinate Conversion
 

@@ -156,9 +156,10 @@ describe('PAGE-XML multi-region geometry, type and reading order round trip', ()
     const exportedXml = new ExportService().exportPageXml(appState.getState());
     const reparsed = parser.parse(exportedXml);
 
-    expect(reparsed.readingOrder).toEqual([
-      { index: 0, regionRef: 'r_head' },
-      { index: 1, regionRef: 'r_body' }
+    expect(reparsed.readingOrder).toEqual(imported.readingOrder);
+    expect(reparsed.readingOrder.children[0].children.map(node => node.attributes)).toEqual([
+      { index: '0', regionRef: 'r_head' },
+      { index: '1', regionRef: 'r_body' }
     ]);
     expect(reparsed.regions).toHaveLength(2);
     expect(reparsed.regions[0]).toMatchObject({
@@ -194,15 +195,23 @@ it('retains the layout of a corrected page after reopening without leaking it to
   appState.setPages([{ id: 'first', filename: 'brief.jpg' }, { id: 'second', filename: 'second.jpg' }]);
   const source = SOURCE_XML.replace('<TextRegion id="r1">', `
     <ReadingOrder><OrderedGroup id="original">
-      <RegionRefIndexed index="0" regionRef="ro_1"/>
-      <RegionRefIndexed index="1" regionRef="body"/>
+      <UnorderedGroupIndexed index="0" id="sub" caption="Notes &amp; text">
+        <RegionRef regionRef="ro_1"/>
+        <OrderedGroup id="inside">
+          <RegionRefIndexed index="0" regionRef="body"/>
+        </OrderedGroup>
+      </UnorderedGroupIndexed>
     </OrderedGroup></ReadingOrder>
     <TextRegion id="ro_1">`).replace('<TextLine id="tl_2">', `
     </TextRegion><TextRegion id="body">
       <Coords points="100,300 1900,300 1900,2900 100,2900"/>
       <TextLine id="tl_2">`);
   expect(importPageXML(source)).toBe(true);
-  appState.setTranscriptionRaw('Lieber Freund!\nich schreibe Dir heute\naus Baltimore', { syncSegments: true });
+  appState.setTranscriptionRaw('Lieber Freund\n[neu]\nich schreibe Dir heute\naus Baltimore', { syncSegments: true });
+  expect(() => appState.assignPageRegion(0, 'body')).toThrow();
+  expect(() => appState.assignPageRegion(1, 'missing')).toThrow();
+  appState.assignPageRegion(1, 'body');
+  appState.setTranscriptionRaw('Lieber Freund!\n[neu]\nich schreibe Dir heute\naus Baltimore', { syncSegments: true });
   appState.goToPage(1);
   appState.setTranscription({ raw: 'New text' });
   await appState.saveSessionNow();
@@ -213,6 +222,10 @@ it('retains the layout of a corrected page after reopening without leaking it to
   const restored = service.exportPageXml(appState.getState());
   const parser = new PageXMLParser();
   expect(parser.parse(restored).readingOrder).toEqual(parser.parse(source).readingOrder);
+  expect(restored).toContain('<UnorderedGroupIndexed index="0" id="sub" caption="Notes &amp; text">');
+  expect(parser.parse(restored).segments[1]).toMatchObject({ text: '[neu]', regionId: 'body', polygon: '' });
+  appState.assignPageRegion(1, '');
+  expect(parser.parse(service.exportPageXml(appState.getState())).segments[1].regionId).toBe('ro_1');
   expect(restored).toContain('<TextRegion id="ro_1"');
   expect(restored).not.toContain('<OrderedGroup id="ro_1"');
   expect(restored).toContain('Lieber Freund!');
@@ -223,4 +236,20 @@ it('retains the layout of a corrected page after reopening without leaking it to
   expect(legacy).toContain('<TextRegion id="region_0"');
   expect(legacy).toContain('New text');
   expect(legacy).not.toContain('<ReadingOrder>');
+});
+
+it('exports legacy reading orders but rejects unsupported or dangling references', () => {
+  const service = new ExportService();
+  const transcription = { pageRegions: [{ id: 'r1' }], readingOrder: [{ index: 3, regionRef: 'r1' }] };
+  const render = () => service.exportPageXml({ document: {}, transcription });
+  expect(render()).toContain('<RegionRefIndexed index="3" regionRef="r1"/>');
+  transcription.readingOrder[0].regionRef = 'graphic';
+  expect(render).toThrow('toast.pageXmlOrderUnsupported');
+  for (const child of ['<RegionRefIndexed index="0" regionRef="graphic"/>',
+    '<Unknown/>', '<RegionRefIndexed index="0" regionRef="r1" onclick="bad"/>',
+    '<RegionRefIndexed index="0" regionRef="r1"/>'.repeat(2)]) {
+    const xml = SOURCE_XML.replace('<TextRegion', `<ReadingOrder><OrderedGroup id="g">${child}</OrderedGroup></ReadingOrder><TextRegion`);
+    transcription.readingOrder = new PageXMLParser().parse(xml).readingOrder;
+    expect(render).toThrow('toast.pageXmlOrderUnsupported');
+  }
 });
