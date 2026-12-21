@@ -394,6 +394,7 @@ class ExportService {
 
         // Kept ids stay, generated ids must not collide with them (e.g. a re-imported line_3)
         const usedIds = new Set(segments.map(seg => seg.id).filter(Boolean));
+        for (const region of pageRegions) usedIds.add(region.id);
 
         const appendTextLine = (segment, index) => {
             let lineId = segment.id;
@@ -787,6 +788,8 @@ ${bodyLines.join('\n')}
                 transcription: {
                     raw: transcription.raw || '',
                     segments: transcription.segments || [],
+                    pageRegions: transcription.pageRegions || [],
+                    readingOrder: transcription.readingOrder || [],
                     lines: transcription.lines || [],
                     provider: transcription.provider || '',
                     model: transcription.model || ''

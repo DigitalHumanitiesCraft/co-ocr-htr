@@ -52,6 +52,9 @@ class PageXMLParser {
 
         // Extract text regions, reading order and lines
         const regions = this.extractRegions(doc, pageDimensions);
+        if (new Set(regions.map(region => region.id)).size !== regions.length) {
+            throw new Error('Duplicate PAGE text region ID');
+        }
         const readingOrder = this.extractReadingOrder(doc);
         const segments = this.extractSegments(doc, pageDimensions);
 
@@ -109,7 +112,7 @@ class PageXMLParser {
 
         textRegions.forEach((region, index) => {
             const id = region.getAttribute('id') || `region_${index}`;
-            const coords = this.findElement(region, 'Coords');
+            const coords = Array.from(region.children).find(child => child.localName === 'Coords');
             const points = coords?.getAttribute('points') || '';
             const bounds = this.polygonToBounds(points, pageDimensions);
 

@@ -3,18 +3,15 @@
  * Geometry must stay attached to its text line, not to its array position.
  */
 
-import { describe, it, expect, vi } from 'vitest';
-
-vi.mock('../js/services/storage.js', () => ({
-  storage: {
-    loadSettings: vi.fn(() => ({ autoSave: false })),
-    saveSettings: vi.fn()
-  }
-}));
+import { describe, it, expect } from 'vitest';
+import 'fake-indexeddb/auto';
+import { storage } from '../js/services/storage.js';
 
 import { appState } from '../js/state.js';
-import { PageXMLParser } from '../js/services/parsers/page-xml.js';
+import { PageXMLParser, importPageXML } from '../js/services/parsers/page-xml.js';
 import { ExportService } from '../js/services/export.js';
+
+storage.saveSettings({ autoSave: false });
 
 const SOURCE_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <PcGts xmlns="http://schema.primaresearch.org/PAGE/gts/pagecontent/2019-07-15">
@@ -178,5 +175,39 @@ describe('PAGE-XML multi-region geometry, type and reading order round trip', ()
       ['tl_head', 'r_head'],
       ['tl_body_1', 'r_body']
     ]);
+    appState.setTranscriptionRaw('Capitel I\nErste Zeile!', { syncSegments: true });
+    const edited = parser.parse(new ExportService().exportPageXml(appState.getState()));
+    expect(edited.segments.map(s => [s.text, s.regionId])).toEqual([
+      ['Capitel I', 'r_head'], ['Erste Zeile!', 'r_body']
+    ]);
   });
+});
+
+it('rejects duplicate region IDs before grouping lines', () => {
+  const duplicate = SOURCE_XML.replace('</Page>', '<TextRegion id="r1"/></Page>');
+  expect(() => new PageXMLParser().parse(duplicate)).toThrow('Duplicate PAGE text region ID');
+});
+
+it('retains the layout of a corrected page after reopening without leaking it to a legacy page', async () => {
+  const project = await storage.createProject({ id: 'letters', name: 'Letters' });
+  appState.data.project = project;
+  appState.setPages([{ id: 'first', filename: 'brief.jpg' }, { id: 'second', filename: 'second.jpg' }]);
+  expect(importPageXML(SOURCE_XML)).toBe(true);
+  appState.setTranscriptionRaw('Lieber Freund!\nich schreibe Dir heute\naus Baltimore', { syncSegments: true });
+  appState.goToPage(1);
+  appState.setTranscription({ raw: 'New text' });
+  await appState.saveSessionNow();
+  appState.setPages([]);
+  expect(await appState.restoreSession(project.id)).toBe(true);
+  appState.goToPage(0);
+  const service = new ExportService();
+  const restored = service.exportPageXml(appState.getState());
+  expect(restored).toContain('<TextRegion id="r1"');
+  expect(restored).toContain('Lieber Freund!');
+  delete appState.data.pageTranscriptions.second.pageRegions;
+  delete appState.data.pageTranscriptions.second.readingOrder;
+  appState.goToPage(1);
+  const legacy = service.exportPageXml(appState.getState());
+  expect(legacy).toContain('<TextRegion id="region_0"');
+  expect(legacy).toContain('New text');
 });

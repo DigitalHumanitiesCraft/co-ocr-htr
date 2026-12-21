@@ -1,7 +1,7 @@
 ---
 type: knowledge
 created: 2026-01-16
-updated: 2026-01-18
+updated: 2026-12-21
 tags: [coocr-htr, data-schema, page-xml, utilities]
 status: complete
 ---
@@ -74,6 +74,14 @@ Each line of transcribed text is stored as a segment:
 | confidence | Enum | certain, likely, or uncertain |
 | bounds | Object (optional) | x, y, width, height for region highlighting |
 | fields | Object (optional) | Structured data (DATE, NAME, etc.) |
+
+### PAGE text regions
+
+A segment's `regionId` identifies its source text block. The page record keeps `pageRegions` and `readingOrder` separately from the viewer boxes in `regions`. The source `conf` value describes the imported reading. Keeping it after a correction gives no confidence estimate for the corrected text.
+
+Test a page with a heading and a paragraph. Correct the paragraph, switch pages, reopen the project and export PAGE-XML. Check both the text and the region IDs. A line inserted between blocks is assigned to the preceding block, or the first block at the start. Check the boundary against the image. A legacy page without stored layout uses one paragraph. Preserve existing corrections before reimporting a source.
+
+The export reconstructs a flat reading order. Keep the original file for nested groups, non-text regions and metadata outside this representation.
 
 ### Validation Result
 

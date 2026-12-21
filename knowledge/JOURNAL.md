@@ -1299,3 +1299,7 @@ Following a full code review, the remaining technical backlog items and code-rev
 - Editor undo and empty-state buttons: `transcriptionComplete` preserves undo history so replacing a transcription can be undone; Transcribe, Describe and Export stay disabled until a document (or transcription for Export) is loaded.
 - i18n and tests: translated remaining strings in `components/transcription.js` and `components/thinking.js`, exported `I18nService` and switched `docs/tests/i18n.test.js` from a duplicated test class to the real module.
 - Deployment and CI: added `Containerfile`, `DEPLOYMENT.md` and `.github/workflows/ci.yml` running ESLint and Vitest.
+
+## PAGE layout after correction and reopening (2026-12-21)
+
+The unedited export kept region membership, but a text correction dropped it and saving a page discarded the source layout. The [page record](DATA-SCHEMA.md#page-text-regions) now retains the layout for both active pages and background imports. The regression cases failed before the change and passed after it. They exercise an edited paragraph under a heading and a session restored through simulated IndexedDB. ESLint, Vitest and the Chromium suite passed with external model requests blocked.

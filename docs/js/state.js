@@ -445,6 +445,8 @@ class AppState extends EventTarget {
       this.data.transcription = {
         ...this.data.transcription,
         ...savedTranscription,
+        pageRegions: savedTranscription.pageRegions || [],
+        readingOrder: savedTranscription.readingOrder || [],
         lines: this._segmentsToLines(savedTranscription.segments || [])
       };
       this.data.regions = savedTranscription.regions || [];
@@ -525,18 +527,24 @@ class AppState extends EventTarget {
    * Store the transcription of a page that is not currently shown
    * (e.g. the PAGE-XML of later pages in a multi-page sample).
    * @param {string} pageId - Page id as set by setPages
-   * @param {object} transcription - { segments, columns, raw, provider, model, regions }
+   * @param {object} transcription - Page text, source layout and viewer boxes
    */
   setPageTranscription(pageId, transcription) {
-    this.data.pageTranscriptions[pageId] = {
+    this.data.pageTranscriptions[pageId] = this._pageRecord(transcription, transcription.regions);
+    this._scheduleAutoSave();
+  }
+
+  _pageRecord(transcription, regions) {
+    return {
       segments: transcription.segments || [],
+      pageRegions: transcription.pageRegions || [],
+      readingOrder: transcription.readingOrder || [],
       columns: transcription.columns || [],
       raw: transcription.raw || '',
       provider: transcription.provider || '',
       model: transcription.model || '',
-      regions: transcription.regions || []
+      regions: regions || []
     };
-    this._scheduleAutoSave();
   }
 
   /**
@@ -549,14 +557,7 @@ class AppState extends EventTarget {
     const hasSegments = this.data.transcription.segments?.length > 0;
     const hasRaw = this.data.transcription.raw?.trim().length > 0;
     if (hasSegments || hasRaw) {
-      this.data.pageTranscriptions[page.id] = {
-        segments: this.data.transcription.segments,
-        columns: this.data.transcription.columns,
-        raw: this.data.transcription.raw,
-        provider: this.data.transcription.provider,
-        model: this.data.transcription.model,
-        regions: this.data.regions
-      };
+      this.data.pageTranscriptions[page.id] = this._pageRecord(this.data.transcription, this.data.regions);
     } else {
       // Delete empty transcriptions to prevent stale data on page switch
       delete this.data.pageTranscriptions[page.id];
@@ -1014,6 +1015,8 @@ class AppState extends EventTarget {
       };
 
       if (previous.id) next.id = previous.id;
+      if (previous.regionId) next.regionId = previous.regionId;
+      if ('conf' in previous) next.conf = previous.conf;
       if (previous.confidence) next.confidence = previous.confidence;
       if (previous.polygon) next.polygon = previous.polygon;
       if (previous.baseline) next.baseline = previous.baseline;
