@@ -77,13 +77,14 @@ docs/
 │   ├── viewer.css          # OpenSeadragon viewer styles
 │   ├── validation.css      # Validation panel
 │   └── pages.css           # Help and about pages
+├── config/
+│   └── instance.json       # Declarative instance config (optional feature toggles)
 ├── js/
 │   ├── main.js             # Initialization, workflow, welcome overlay, project rules dialog
 │   ├── state.js            # Central state with EventTarget, auto-save
 │   ├── viewer.js           # OpenSeadragon viewer
-│   ├── editor.js           # Flexible editor (lines/grid), diff view, undo
-│   ├── ui.js               # UI interactions
-│   ├── pwa.js              # Service worker registration, offline indicator
+│   ├── editor.js           # Textarea editor, diff view, undo/redo
+│   ├── pwa.js              # Service worker registration (disabled on localhost), offline indicator
 │   ├── components/
 │   │   ├── dialogs.js      # Dialog manager
 │   │   ├── upload.js       # Upload component (JPG, PNG, WebP, PAGE-XML)
@@ -104,7 +105,9 @@ docs/
 │   │   ├── validationResize.js # Validation panel resize
 │   │   └── tooltips.js     # Tooltip positioning system
 │   └── services/
-│       ├── llm.js          # Multi-provider LLM service
+│       ├── llm.js          # Multi-provider LLM orchestrator and API adapters
+│       ├── llm-prompts.js  # Prompt templates and builders
+│       ├── llm-providers.js# Provider registry and default models
 │       ├── i18n.js         # Internationalization service (DE/EN)
 │       ├── storage.js      # localStorage + IndexedDB v2 storage service
 │       ├── validation.js   # Validation engine
@@ -207,7 +210,7 @@ Abstraction layer for multiple LLM providers with unified API.
 |----------|----------|---------------|--------|------|
 | Gemini | generativelanguage.googleapis.com | gemini-3-flash-preview | Yes | `x-goog-api-key` header |
 | OpenAI | api.openai.com | gpt-5.2 | Yes | Bearer token |
-| Anthropic | api.anthropic.com | claude-sonnet-4-5-20250514 | Yes | x-api-key |
+| Anthropic | api.anthropic.com | claude-sonnet-5-5 | Yes | x-api-key |
 | Mistral | api.mistral.ai | mistral-ocr-latest | Yes | Bearer token |
 | Azure Mistral | User-configured | mistral-ocr-latest | Yes | api-key header |
 | Ollama | localhost:11434 | deepseek-ocr | Yes | None (local) |
@@ -274,7 +277,7 @@ Components communicate through AppState events. Each component listens for relev
 **Event Flow:**
 - **viewer.js** listens for `selectionChanged` to highlight regions and pan
 - **editor.js** listens for `selectionChanged` to highlight rows and scroll
-- **ui.js** listens for `selectionChanged` to scroll validation cards into view
+- **validation.js** highlights matching issues and synchronizes clicks back via `setSelection()`
 - **editor.js** listens for `pageChanged` and `pagesLoaded` to re-render content
 
 This creates bidirectional synchronization between all three panels.
@@ -395,7 +398,7 @@ All provider-specific API calls are implemented in [llm.js](../docs/js/services/
 **Provider Specifics:**
 | Provider | Auth Method | Image Format | Max Tokens |
 |----------|-------------|--------------|------------|
-| Gemini | `x-goog-api-key` header | inline_data | 8192 |
+| Gemini | `x-goog-api-key` header | inline_data | 32768 |
 | OpenAI | Bearer token | image_url (data URI) | 4096 |
 | Anthropic | x-api-key header | base64 in content | 4096 |
 | Ollama | None (local) | base64 | Varies |

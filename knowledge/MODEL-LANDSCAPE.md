@@ -240,7 +240,7 @@ const requestBody = {
   contents: [{ parts }],
   generationConfig: {
     temperature: 1.0,
-    maxOutputTokens: 8192
+    maxOutputTokens: 32768
   },
   // Enable Code Execution for Agentic Vision
   tools: [{

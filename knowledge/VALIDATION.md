@@ -182,7 +182,7 @@ Clicking on a validation issue navigates to the affected location.
 
 ### Click Handlers
 
-Both validation card layouts (`.validation-card` and `.validation-item`) with `data-line` attribute trigger navigation when clicked.
+Validation items (`.validation-item` and `.validation-issue`) with `data-line` attribute trigger navigation when clicked.
 
 ## Validation Flow
 

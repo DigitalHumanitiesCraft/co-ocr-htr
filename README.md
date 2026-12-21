@@ -35,7 +35,7 @@ coOCR/HTR provides:
 - **Hybrid Validation**: Deterministic rules + LLM-as-judge (with optional custom prompt)
 - **Validation Fallback**: Automatic cloud fallback for OCR-only models (local transcription + cloud validation)
 - **Expert-in-the-Loop**: Critical expert validation workflow
-- **Flexible Document Types**: Letters, diaries, account books, inventories (lines/grid modes)
+- **Flexible Document Types**: Letters, diaries, account books, inventories (structured and normalized text views)
 - **Document Context**: 10 metadata fields (script type, period, language, region, etc.) for prompt enrichment
 - **Project Rules**: Markdown-based transcription rules applied to all pages in a project
 - **Document Viewer**: Pan, zoom, fit controls with keyboard shortcuts
@@ -56,9 +56,9 @@ coOCR/HTR provides:
 
 ### Live Demo
 
-**[Try coOCR/HTR](http://dhcraft.org/co-ocr-htr)**
+**[Try coOCR/HTR](https://dhcraft.org/co-ocr-htr)**
 
-1. Click "Upload" > "Demo laden" to try with sample data
+1. Click "Upload" > "Load Demo" to try with sample data
 2. Or click the model indicator (e.g., "Gemini Flash") to configure your LLM
 3. Upload a document image or PAGE-XML file via the Upload menu
 4. Click "Transcribe" to run LLM transcription
@@ -77,7 +77,7 @@ npx serve docs -l 3000
 # Open http://localhost:3000
 ```
 
-No build step required.
+No build step required. For container serving (Podman/Docker) and GitHub Pages notes, see [DEPLOYMENT.md](DEPLOYMENT.md) and [Containerfile](Containerfile).
 
 ## Architecture
 
@@ -93,6 +93,8 @@ docs/
 │   ├── editor.css          # Transcription editor
 │   ├── validation.css      # Validation panel
 │   └── dialogs.css         # Modal dialogs
+├── config/
+│   └── instance.json       # Declarative instance config (optional feature toggles)
 ├── i18n/                   # Internationalization
 │   ├── en.json             # English translations
 │   └── de.json             # German translations
@@ -101,7 +103,6 @@ docs/
 │   ├── state.js            # Central state (EventTarget)
 │   ├── viewer.js           # Document viewer
 │   ├── editor.js           # Transcription editor
-│   ├── ui.js               # UI utilities
 │   ├── pwa.js              # Service worker registration
 │   ├── components/
 │   │   ├── dialogs.js      # Modal dialogs
@@ -113,8 +114,10 @@ docs/
 │   │   ├── thinking.js     # LLM thinking panel
 │   │   └── batch-progress.js # Batch progress panel
 │   ├── services/
-│   │   ├── llm.js          # LLM provider abstraction
-│   │   ├── storage.js      # LocalStorage wrapper
+│   │   ├── llm.js          # LLM provider orchestrator
+│   │   ├── llm-prompts.js  # Prompt templates and builders
+│   │   ├── llm-providers.js# Provider registry and default models
+│   │   ├── storage.js      # localStorage and IndexedDB storage
 │   │   ├── validation.js   # Validation engine
 │   │   ├── export.js       # Multi-format export
 │   │   ├── i18n.js         # Internationalization service
@@ -127,11 +130,17 @@ docs/
 │       ├── constants.js    # App constants
 │       ├── dom.js          # DOM helpers
 │       ├── textFormatting.js # Text normalization
+│       ├── lineAlign.js    # Line alignment for diff and PAGE-XML
+│       ├── iiifLabel.js    # IIIF Presentation 2/3 labels
+│       ├── osdSvgOverlay.js# SVG overlay for OpenSeadragon
 │       ├── tooltips.js     # Tooltip system
 │       ├── panelResize.js  # Panel resize handles
 │       └── validationResize.js # Validation panel resize
+├── vendor/                 # Vendored OpenSeadragon, JSZip, local fonts
 └── tests/                  # Vitest unit tests, e2e/ Playwright specs
 ```
+
+Additional root tooling: `tools/assign-regions.mjs` (local PAGE-XML region assignment CLI), `Containerfile`, `DEPLOYMENT.md`, and `.github/workflows/ci.yml`.
 
 ## Supported Providers
 
@@ -139,7 +148,7 @@ docs/
 |----------|----------------|--------|
 | Gemini | gemini-3-flash, gemini-3-pro | Yes |
 | OpenAI | gpt-5.2, gpt-5.2-mini | Yes |
-| Anthropic | claude-sonnet-4-5, claude-haiku-4-5, claude-opus-4-5 | Yes |
+| Anthropic | claude-sonnet-5-5, claude-haiku-5-5, claude-opus-5-5 | Yes |
 | Mistral | mistral-ocr-latest | Yes (OCR-only) |
 | Mistral OCR (Azure) | mistral-ocr-latest | Yes (OCR-only) |
 | Ollama (local) | deepseek-ocr, llava, llama3.2-vision | Yes |
@@ -160,7 +169,7 @@ Requires Ollama v0.13.0+. Model size: ~6.7GB.
 
 ### API Key Security
 
-API keys are stored in browser memory only (not localStorage) and cleared when you close the tab. This is **not fully secure** - browser extensions or physical access could expose them. Recommendations:
+API keys stay in browser memory by default and are cleared when you close the tab. Optional persistence in IndexedDB is available only via explicit opt-in for trusted devices. Browser-side key handling is **not fully secure** against extensions or physical access. Recommendations:
 - Use a dedicated API key with spending limits
 - For sensitive documents, use Ollama locally (no API key needed)
 
@@ -209,7 +218,7 @@ npm test
 - Validation fallback for OCR-only models (hybrid local+cloud workflow)
 
 **Phase 5: Internationalization** - Complete
-- German/English UI with runtime language switching (250+ i18n keys)
+- German/English UI with runtime language switching
 - Language switcher in header, persisted in localStorage
 
 **Phase 6: Community Integration & Stabilization** - Complete

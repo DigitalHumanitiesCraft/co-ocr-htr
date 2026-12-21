@@ -74,7 +74,7 @@ knowledge/
 | Page Status Indicators | Visual dots showing per-page status | DESIGN-SYSTEM |
 | ZIP Export | Export all pages as ZIP archive | ARCHITECTURE |
 | Internationalization (i18n) | German/English UI with runtime switching | ARCHITECTURE |
-| Project Rules | Per-project transcription/validation rules with Markdown editor | ARCHITECTURE |
+| Project Rules | Per-project Markdown transcription rules | ARCHITECTURE |
 | Post-Processing Pipeline | Stage 2 (paleographic) + Stage 3 (philological) review | HTR-POSTPROCESSING |
 | Thinking Panel | Display LLM reasoning tokens during operations | ARCHITECTURE |
 | Welcome Overlay | First-visit onboarding with workflow overview | ARCHITECTURE |

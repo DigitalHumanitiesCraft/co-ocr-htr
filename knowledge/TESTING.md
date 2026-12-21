@@ -12,7 +12,7 @@ npm run lint          # ESLint over js/, tests/ and sw.js
 npm run test:e2e      # Playwright specs
 ```
 
-The Playwright configuration in `docs/playwright.config.js` serves `docs/` itself, where a developer machine may hold a gitignored `config.local.js` with real API keys. Every spec therefore imports `test` from `docs/tests/e2e/fixtures.js`, which answers that file with 404 and aborts all requests to LLM providers; `safety-net.spec.js` checks both. `npm run lint` covers the whole `docs/` folder, including scripts, configs and specs. No CI workflow is configured, so both layers run locally before a commit.
+The Playwright configuration in `docs/playwright.config.js` serves `docs/` itself, where a developer machine may hold a gitignored `config.local.js` with real API keys. Every spec therefore imports `test` from `docs/tests/e2e/fixtures.js`, which answers that file with 404 and aborts all requests to LLM providers; `safety-net.spec.js` checks both. `npm run lint` covers the whole `docs/` folder, including scripts, configs and specs. `.github/workflows/ci.yml` runs ESLint and Vitest on every push and pull request to `main`; Playwright specs run locally before a commit.
 
 ## Unit tests
 
