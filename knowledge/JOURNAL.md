@@ -1303,3 +1303,5 @@ Following a full code review, the remaining technical backlog items and code-rev
 ## PAGE layout after correction and reopening (2026-12-21)
 
 The unedited export kept region membership, but a text correction dropped it and saving a page discarded the source layout. The [page record](DATA-SCHEMA.md#page-text-regions) now retains the layout for both active pages and background imports. The regression cases failed before the change and passed after it. They exercise an edited paragraph under a heading and a session restored through simulated IndexedDB. ESLint, Vitest and the Chromium suite passed with external model requests blocked.
+
+The restored page test now checks the reading order across two regions. A region named `ro_1` exposed a collision with the generated group ID. The exporter now allocates group, fallback region and new line IDs from the same set of unused names.

@@ -192,7 +192,16 @@ it('retains the layout of a corrected page after reopening without leaking it to
   const project = await storage.createProject({ id: 'letters', name: 'Letters' });
   appState.data.project = project;
   appState.setPages([{ id: 'first', filename: 'brief.jpg' }, { id: 'second', filename: 'second.jpg' }]);
-  expect(importPageXML(SOURCE_XML)).toBe(true);
+  const source = SOURCE_XML.replace('<TextRegion id="r1">', `
+    <ReadingOrder><OrderedGroup id="original">
+      <RegionRefIndexed index="0" regionRef="ro_1"/>
+      <RegionRefIndexed index="1" regionRef="body"/>
+    </OrderedGroup></ReadingOrder>
+    <TextRegion id="ro_1">`).replace('<TextLine id="tl_2">', `
+    </TextRegion><TextRegion id="body">
+      <Coords points="100,300 1900,300 1900,2900 100,2900"/>
+      <TextLine id="tl_2">`);
+  expect(importPageXML(source)).toBe(true);
   appState.setTranscriptionRaw('Lieber Freund!\nich schreibe Dir heute\naus Baltimore', { syncSegments: true });
   appState.goToPage(1);
   appState.setTranscription({ raw: 'New text' });
@@ -202,7 +211,10 @@ it('retains the layout of a corrected page after reopening without leaking it to
   appState.goToPage(0);
   const service = new ExportService();
   const restored = service.exportPageXml(appState.getState());
-  expect(restored).toContain('<TextRegion id="r1"');
+  const parser = new PageXMLParser();
+  expect(parser.parse(restored).readingOrder).toEqual(parser.parse(source).readingOrder);
+  expect(restored).toContain('<TextRegion id="ro_1"');
+  expect(restored).not.toContain('<OrderedGroup id="ro_1"');
   expect(restored).toContain('Lieber Freund!');
   delete appState.data.pageTranscriptions.second.pageRegions;
   delete appState.data.pageTranscriptions.second.readingOrder;
@@ -210,4 +222,5 @@ it('retains the layout of a corrected page after reopening without leaking it to
   const legacy = service.exportPageXml(appState.getState());
   expect(legacy).toContain('<TextRegion id="region_0"');
   expect(legacy).toContain('New text');
+  expect(legacy).not.toContain('<ReadingOrder>');
 });

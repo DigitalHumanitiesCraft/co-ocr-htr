@@ -381,9 +381,16 @@ class ExportService {
             `  <Page imageFilename="${this.escapeXml(filename)}" imageWidth="${imageWidth}" imageHeight="${imageHeight}">`
         ];
 
+        const usedIds = new Set(segments.map(seg => seg.id).filter(Boolean));
+        for (const region of pageRegions) usedIds.add(region.id);
+        const allocateId = candidate => {
+            while (usedIds.has(candidate)) candidate += '_new';
+            usedIds.add(candidate);
+            return candidate;
+        };
         if (readingOrder.length > 0) {
             lines.push('    <ReadingOrder>');
-            lines.push('      <OrderedGroup id="ro_1" caption="Regions reading order">');
+            lines.push(`      <OrderedGroup id="${allocateId('ro_1')}" caption="Regions reading order">`);
             readingOrder.forEach((entry, idx) => {
                 const orderIdx = Number.isInteger(entry.index) ? entry.index : idx;
                 lines.push(`        <RegionRefIndexed index="${orderIdx}" regionRef="${this.escapeXml(entry.regionRef)}"/>`);
@@ -392,17 +399,8 @@ class ExportService {
             lines.push('    </ReadingOrder>');
         }
 
-        // Kept ids stay, generated ids must not collide with them (e.g. a re-imported line_3)
-        const usedIds = new Set(segments.map(seg => seg.id).filter(Boolean));
-        for (const region of pageRegions) usedIds.add(region.id);
-
         const appendTextLine = (segment, index) => {
-            let lineId = segment.id;
-            if (!lineId) {
-                lineId = `line_${index + 1}`;
-                while (usedIds.has(lineId)) lineId += '_new';
-                usedIds.add(lineId);
-            }
+            const lineId = segment.id || allocateId(`line_${index + 1}`);
 
             lines.push(`      <TextLine id="${this.escapeXml(lineId)}">`);
             // Only real geometry is written. A line without a polygon (LLM output, inserted
@@ -452,7 +450,7 @@ class ExportService {
                 lines.push('    </TextRegion>');
             });
         } else {
-            lines.push('    <TextRegion id="region_0" type="paragraph">');
+            lines.push(`    <TextRegion id="${allocateId('region_0')}" type="paragraph">`);
             lines.push('      <Coords points="0,0 ' + imageWidth + ',0 ' + imageWidth + ',' + imageHeight + ' 0,' + imageHeight + '"/>');
             segments.forEach((segment, index) => appendTextLine(segment, index));
             lines.push('    </TextRegion>');
