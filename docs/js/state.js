@@ -445,6 +445,7 @@ class AppState extends EventTarget {
       this.data.transcription = {
         ...this.data.transcription,
         ...savedTranscription,
+        pageLayout: savedTranscription.pageLayout || null,
         lines: this._segmentsToLines(savedTranscription.segments || [])
       };
       this.data.regions = savedTranscription.regions || [];
@@ -530,6 +531,7 @@ class AppState extends EventTarget {
   setPageTranscription(pageId, transcription) {
     this.data.pageTranscriptions[pageId] = {
       segments: transcription.segments || [],
+      pageLayout: transcription.pageLayout || null,
       columns: transcription.columns || [],
       raw: transcription.raw || '',
       provider: transcription.provider || '',
@@ -551,6 +553,7 @@ class AppState extends EventTarget {
     if (hasSegments || hasRaw) {
       this.data.pageTranscriptions[page.id] = {
         segments: this.data.transcription.segments,
+        pageLayout: this.data.transcription.pageLayout,
         columns: this.data.transcription.columns,
         raw: this.data.transcription.raw,
         provider: this.data.transcription.provider,
@@ -663,6 +666,7 @@ class AppState extends EventTarget {
       id: generateId(),
       provider: data.provider || '',
       model: data.model || '',
+      pageLayout: data.pageLayout || null,
       raw,
       segments,
       columns,
@@ -1012,6 +1016,8 @@ class AppState extends EventTarget {
       };
 
       if (previous.id) next.id = previous.id;
+      if (previous.regionId) next.regionId = previous.regionId;
+      if ('conf' in previous) next.conf = previous.conf;
       if (previous.confidence) next.confidence = previous.confidence;
       if (previous.polygon) next.polygon = previous.polygon;
       if (previous.baseline) next.baseline = previous.baseline;

@@ -1286,3 +1286,7 @@ overflow, no console error. Vitest, ESLint and the Playwright specs pass.
 ## Handoff file dissolved into the journal (2026-11-14)
 
 By decision of the operator of 2026-11-14 the knowledge base no longer keeps `handoff.md`. The journal opens with `## Open`, which holds what the next session needs to continue. The handoff file was empty, so nothing was carried over, and `## Open` reads `Nothing open.`. Accepted open work stays in [IMPROVEMENTS](IMPROVEMENTS.md). The file and its entries in `INDEX.md` are removed.
+
+## PAGE text regions and translation tests (2026-12-21)
+
+The export used to collapse all lines into one paragraph. It now retains the [PAGE text layout](DATA-SCHEMA.md#page-text-layout) through import, editing and export. The round-trip tests check the Wecker sample, a correction and insertion at a region boundary and rejection of duplicate region IDs. The translation tests load the application module after each reset. Vitest and ESLint passed.

@@ -74,6 +74,17 @@ Each line of transcribed text is stored as a segment:
 | confidence | Enum | certain, likely, or uncertain |
 | bounds | Object (optional) | x, y, width, height for region highlighting |
 | fields | Object (optional) | Structured data (DATE, NAME, etc.) |
+| regionId | String (optional) | ID of the source PAGE TextRegion containing this line |
+
+### PAGE text layout
+
+When checking a transcription, distinguish the words on a line, its position on the image and its membership in a text region. For instance, correcting a marginal note must leave it in the margin region. A project can test that rule by importing a page with separately encoded main text and notes, editing a line, exporting it and comparing the resulting region IDs and polygons with the source.
+
+`transcription.pageLayout` stores the image reference and dimensions, text regions in source order and an optional reading order. Each region retains its ID, polygon, type, orientation and custom attribute. The viewer uses a separate list of line boxes. The export preserves a flat `OrderedGroup` with indexed references to imported text regions, including gaps in the indices. Nested groups, mixed references to non-text regions, graphics and region hierarchies are outside this export. Keep the source file for those features.
+
+An insertion extends the preceding text region. At the start it joins the first surviving line's region. If no original line remains, the first region receives the new lines. Check these assignments at region boundaries. The editor cannot establish which block a new line belongs to from its text alone. The export omits line coordinates where none are known.
+
+The project session keeps the layout separately for each page. A new transcription replaces the previous layout. New transcriptions and sessions saved before layout support use a single paragraph covering the page. Recover original regions from the source PAGE file. Export existing corrections before reimporting, as an import replaces the transcription.
 
 ### Validation Result
 

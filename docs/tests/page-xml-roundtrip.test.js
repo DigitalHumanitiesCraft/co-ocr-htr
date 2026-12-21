@@ -3,18 +3,17 @@
  * Geometry must stay attached to its text line, not to its array position.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 
-vi.mock('../js/services/storage.js', () => ({
-  storage: {
-    loadSettings: vi.fn(() => ({ autoSave: false })),
-    saveSettings: vi.fn()
-  }
-}));
+import 'fake-indexeddb/auto';
+import { storage } from '../js/services/storage.js';
 
 import { appState } from '../js/state.js';
-import { PageXMLParser } from '../js/services/parsers/page-xml.js';
+import { PageXMLParser, importPageXML } from '../js/services/parsers/page-xml.js';
 import { ExportService } from '../js/services/export.js';
+
+storage.saveSettings({ autoSave: false });
 
 const SOURCE_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <PcGts xmlns="http://schema.primaresearch.org/PAGE/gts/pagecontent/2019-07-15">
@@ -39,6 +38,55 @@ const SOURCE_XML = `<?xml version="1.0" encoding="UTF-8"?>
     </TextRegion>
   </Page>
 </PcGts>`;
+
+describe('PAGE-XML text regions', () => {
+  it('retains the text layout of the Wecker sample through the upload handler', () => {
+    const source = readFileSync('samples/wecker/0010_p010.xml', 'utf8');
+    const parser = new PageXMLParser();
+    const original = parser.parse(source);
+    appState.setDocument({ name: original.imageFilename, type: 'image/jpeg' }, '');
+    expect(importPageXML(source)).toBe(true);
+    const result = parser.parse(new ExportService().exportPageXml(appState.getState()));
+    expect(result.pageLayout).toEqual(original.pageLayout);
+    expect(result.pageLayout.readingOrder.refs.map(ref => ref.index)).toEqual(['1', '3']);
+    expect(result.segments.map(line => line.regionId)).toEqual(original.segments.map(line => line.regionId));
+  });
+
+  it('rejects ambiguous region identifiers before grouping lines', () => {
+    expect(() => new PageXMLParser().parse(SOURCE_XML.replace('</Page>', '<TextRegion id="r1"/></Page>')))
+      .toThrow('Duplicate PAGE text region ID');
+  });
+
+  it('keeps region geometry, order and corrected lines across a boundary insertion', () => {
+    const source = SOURCE_XML.replace('<TextRegion id="r1">', `
+      <ReadingOrder><OrderedGroup id="order">
+        <RegionRefIndexed index="0" regionRef="margin"/>
+        <RegionRefIndexed index="1" regionRef="r1"/>
+      </OrderedGroup></ReadingOrder>
+      <TextRegion id="r1" type="paragraph">`)
+      .replace('<TextLine id="tl_3">', `</TextRegion>
+        <TextRegion id="margin" type="marginalia" custom="readingOrder {index:0;}">
+        <Coords points="100,390 1900,390 1900,500 100,500"/>
+        <TextLine id="tl_3">`)
+      .replace('<TextEquiv><Unicode>aus', '<TextEquiv conf="0.84"><Unicode>aus');
+    const parser = new PageXMLParser();
+    const original = parser.parse(source);
+    appState.setDocument({ name: 'brief.jpg', type: 'image/jpeg' }, '');
+    appState.setTranscription({ segments: original.segments, pageLayout: original.pageLayout });
+    appState.setTranscriptionRaw('Lieber Freund\nich schreibe Dir heute\naus Baltimore!', { syncSegments: true });
+    appState.setTranscriptionRaw('Lieber Freund\nich schreibe Dir heute\n[neu]\naus Baltimore!', { syncSegments: true });
+    const result = parser.parse(new ExportService().exportPageXml(appState.getState()));
+    expect(result.pageLayout).toEqual(original.pageLayout);
+    expect(result.pageLayout.readingOrder.refs.map(ref => ref.regionRef)).toEqual(['margin', 'r1']);
+    expect(result.regions[1].regionType).toBe('marginalia');
+    expect(result.segments.map(line => line.regionId)).toEqual(['r1', 'r1', 'r1', 'margin']);
+    expect(result.segments[2]).toMatchObject({ text: '[neu]', polygon: '' });
+    expect(result.segments[3]).toMatchObject({ id: 'tl_3', text: 'aus Baltimore!', conf: 0.84 });
+
+    appState.setTranscription({ raw: 'Replacement' });
+    expect(appState.getState().transcription.pageLayout).toBeNull();
+  });
+});
 
 describe('PAGE-XML lines containing a pipe', () => {
   it('should export the line text unchanged instead of splitting it into table cells', () => {
@@ -115,4 +163,28 @@ describe('PAGE-XML round trip with a line inserted in the editor', () => {
     expect(inserted.polygon).toBe('');
     expect(xml).toMatch(/<TextLine id="line_3">\s*<TextEquiv/);
   });
+});
+
+it('restores layout per page without applying it to legacy or newly transcribed pages', async () => {
+  const project = await storage.createProject({ id: 'letters', name: 'Letters' });
+  appState.data.project = project;
+  appState.setPages([{ id: 'first', filename: 'brief.jpg' }, { id: 'second', filename: 'second.jpg' }]);
+  expect(importPageXML(SOURCE_XML)).toBe(true);
+  appState.setTranscriptionRaw('Lieber Freund!\nich schreibe Dir heute\naus Baltimore', { syncSegments: true });
+  appState.goToPage(1);
+  appState.setTranscription({ raw: 'New text' });
+  const service = new ExportService();
+  expect(service.exportPageXml(appState.getState())).toContain('<TextRegion id="region_0"');
+  await appState.saveSessionNow();
+  appState.setPages([]);
+  expect(await appState.restoreSession(project.id)).toBe(true);
+  appState.goToPage(0);
+  const restored = service.exportPageXml(appState.getState());
+  expect(restored).toContain('<TextRegion id="r1"');
+  expect(restored).toContain('Lieber Freund!');
+  delete appState.data.pageTranscriptions.second.pageLayout;
+  appState.goToPage(1);
+  const legacy = service.exportPageXml(appState.getState());
+  expect(legacy).toContain('<TextRegion id="region_0"');
+  expect(legacy).toContain('New text');
 });

@@ -53,11 +53,28 @@ class PageXMLParser {
         // Extract text regions and lines
         const regions = this.extractRegions(doc, pageDimensions);
         const segments = this.extractSegments(doc, pageDimensions);
+        const order = page && this.findElement(page, 'ReadingOrder')?.firstElementChild;
+        const entries = Array.from(order?.children || []);
+        const regionIds = new Set(regions.map(region => region.id));
+        if (regionIds.size !== regions.length) throw new Error('Duplicate PAGE text region ID');
+        // Only retain complete flat orders. Nested groups and references to
+        // omitted non-text regions cannot be reduced to a sequence of text lines.
+        const readingOrder = order?.localName === 'OrderedGroup' && entries.length &&
+            entries.every(entry => entry.localName === 'RegionRefIndexed' &&
+                regionIds.has(entry.getAttribute('regionRef'))) ? {
+                id: order.getAttribute('id'),
+                caption: order.getAttribute('caption'),
+                refs: entries.map(entry => ({
+                    index: entry.getAttribute('index'),
+                    regionRef: entry.getAttribute('regionRef')
+                }))
+            } : null;
 
         return {
             metadata,
             pageDimensions,
             imageFilename,
+            pageLayout: { regions, readingOrder, pageDimensions, imageFilename },
             regions,
             segments,
             raw: xmlString
@@ -107,13 +124,16 @@ class PageXMLParser {
 
         textRegions.forEach((region, index) => {
             const id = region.getAttribute('id') || `region_${index}`;
-            const coords = this.findElement(region, 'Coords');
+            const coords = Array.from(region.children).find(child => child.localName === 'Coords');
             const points = coords?.getAttribute('points') || '';
             const bounds = this.polygonToBounds(points, pageDimensions);
 
             regions.push({
                 id,
                 type: 'TextRegion',
+                regionType: region.getAttribute('type'),
+                orientation: region.getAttribute('orientation'),
+                custom: region.getAttribute('custom'),
                 bounds,
                 polygon: points
             });
@@ -131,6 +151,8 @@ class PageXMLParser {
     extractSegments(doc, pageDimensions) {
         const segments = [];
         const textLines = this.findElements(doc, 'TextLine');
+        const regionIds = new Map(this.findElements(doc, 'TextRegion').map((region, index) =>
+            [region, region.getAttribute('id') || `region_${index}`]));
 
         textLines.forEach((line, index) => {
             const id = line.getAttribute('id') || `line_${index}`;
@@ -153,6 +175,7 @@ class PageXMLParser {
             segments.push({
                 id,
                 lineNumber: index + 1,
+                regionId: regionIds.get(line.parentElement),
                 text,
                 confidence,
                 // Source confidence as written in the file, null when absent; the
@@ -390,6 +413,7 @@ export function importPageXML(content, filename = '') {
         model: 'import',
         raw: parsed.segments.map(seg => seg.text).join('\n'),
         segments: parsed.segments,
+        pageLayout: parsed.pageLayout,
         columns: []
     });
 

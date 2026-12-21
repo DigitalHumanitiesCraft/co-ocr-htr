@@ -4,11 +4,10 @@ Open work in two parts. The technical backlog can be implemented without a polic
 
 ## Technical backlog
 
-- [ ] PAGE-XML export writes all lines into one `TextRegion` and drops region geometry, region types and reading order of the source (`exportPageXml` in `docs/js/services/export.js`). Re-emit lines into their original regions; the parser already reads regions (`extractRegions`).
+- [ ] Check whether a project needs nested or mixed reading orders and manual region reassignment for inserted lines. The current [PAGE text layout](DATA-SCHEMA.md#page-text-layout) covers flat text regions.
 - [ ] Editor undo history is cleared when a new transcription arrives (`renderEditor` and `clearHistory` in `docs/js/editor.js`). The overwrite confirmation protects corrections, but undo should cover the replacement too.
 - [ ] Transcribe, Describe and Export are enabled before any document is loaded.
 - [ ] Hard-coded English strings remain in JavaScript: model info in `components/transcription.js`, the thinking panel title in `components/thinking.js`, provider error texts in `services/llm.js` and the messages of the validation rules.
-- [ ] `docs/tests/i18n.test.js` tests a copy of the i18n class defined inside the test file instead of `docs/js/services/i18n.js`. `docs/tests/i18n-dom.test.js` tests the real module; the copy should be replaced by tests of the real module.
 - [ ] Containerfile for static serving (Podman/Docker) and a short deployment note covering GitHub Pages, container and local use, for the planned institutional fork.
 
 ## Waiting for the operator

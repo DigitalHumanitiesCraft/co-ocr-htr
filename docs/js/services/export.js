@@ -358,12 +358,11 @@ class ExportService {
      */
     exportPageXml(state) {
         const timestamp = new Date().toISOString();
-        const filename = state.document.filename || 'unknown';
+        const layout = state.transcription.pageLayout;
+        const filename = layout?.imageFilename || state.document.filename || 'unknown';
         const segments = this.getConsistentSegments(state.transcription);
-
-        // Try to get image dimensions from state
-        const imageWidth = state.image?.naturalWidth || state.document?.width || 0;
-        const imageHeight = state.image?.naturalHeight || state.document?.height || 0;
+        const imageWidth = layout?.pageDimensions?.width || state.image?.naturalWidth || state.document?.width || 0;
+        const imageHeight = layout?.pageDimensions?.height || state.image?.naturalHeight || state.document?.height || 0;
 
         const lines = [
             '<?xml version="1.0" encoding="UTF-8"?>',
@@ -376,51 +375,80 @@ class ExportService {
             `    <LastChange>${timestamp}</LastChange>`,
             '  </Metadata>',
             `  <Page imageFilename="${this.escapeXml(filename)}" imageWidth="${imageWidth}" imageHeight="${imageHeight}">`,
-            '    <TextRegion id="region_0" type="paragraph">',
-            '      <Coords points="0,0 ' + imageWidth + ',0 ' + imageWidth + ',' + imageHeight + ' 0,' + imageHeight + '"/>',
         ];
 
-        // Kept ids stay, generated ids must not collide with them (e.g. a re-imported line_3)
+        const order = layout?.readingOrder;
+        if (order) {
+            const caption = order.caption ? ` caption="${this.escapeXml(order.caption)}"` : '';
+            lines.push(`    <ReadingOrder><OrderedGroup id="${this.escapeXml(order.id)}"${caption}>`);
+            for (const ref of order.refs) {
+                lines.push(`      <RegionRefIndexed index="${this.escapeXml(ref.index)}" regionRef="${this.escapeXml(ref.regionRef)}"/>`);
+            }
+            lines.push('    </OrderedGroup></ReadingOrder>');
+        }
+
+        const regions = layout?.regions?.length ? layout.regions : [{
+            id: 'region_0', regionType: 'paragraph',
+            polygon: `0,0 ${imageWidth},0 ${imageWidth},${imageHeight} 0,${imageHeight}`
+        }];
+        const groups = new Map(regions.map(region => [region.id, []]));
+        // An insertion extends the preceding block. A leading insertion belongs
+        // to the first surviving block. Neither case supplies line coordinates.
+        let current = segments.find(seg => groups.has(seg.regionId))?.regionId ?? regions[0].id;
+        for (const segment of segments) {
+            if (groups.has(segment.regionId)) current = segment.regionId;
+            groups.get(current).push(segment);
+        }
         const usedIds = new Set(segments.map(seg => seg.id).filter(Boolean));
-
-        // Add text lines
-        segments.forEach((segment, index) => {
-            let lineId = segment.id;
-            if (!lineId) {
-                lineId = `line_${index + 1}`;
-                while (usedIds.has(lineId)) lineId += '_new';
-                usedIds.add(lineId);
+        for (const region of regions) usedIds.add(region.id);
+        if (order) usedIds.add(order.id);
+        let index = 0;
+        for (const region of regions) {
+            const type = region.regionType ? ` type="${this.escapeXml(region.regionType)}"` : '';
+            const custom = region.custom ? ` custom="${this.escapeXml(region.custom)}"` : '';
+            const orientation = region.orientation ? ` orientation="${this.escapeXml(region.orientation)}"` : '';
+            lines.push(`    <TextRegion id="${this.escapeXml(region.id)}"${type}${custom}${orientation}>`);
+            if (region.polygon) lines.push(`      <Coords points="${this.escapeXml(region.polygon)}"/>`);
+            for (const segment of groups.get(region.id)) {
+                this.appendPageLine(lines, segment, index++, usedIds);
             }
-
-            lines.push(`      <TextLine id="${this.escapeXml(lineId)}">`);
-            // Only real geometry is written. A line without a polygon (LLM output, inserted
-            // in the editor) gets no Coords rather than an invented position on the page.
-            if (segment.polygon) {
-                lines.push(`        <Coords points="${this.escapeXml(segment.polygon)}"/>`);
-            }
-
-            // Add baseline if available
-            if (segment.baseline) {
-                lines.push(`        <Baseline points="${this.escapeXml(segment.baseline)}"/>`);
-            }
-
-            // Add text content
-            const text = this.escapeXml(segment.text || '');
-            // PAGE-XML imports carry the source conf (or null). Keep it instead of
-            // re-deriving a number from the category, which changed or invented values.
-            const confidence = 'conf' in segment ? segment.conf : this.mapConfidenceToNumber(segment.confidence);
-
-            lines.push(`        <TextEquiv${confidence !== null && confidence !== undefined ? ` conf="${confidence}"` : ''}>`);
-            lines.push(`          <Unicode>${text}</Unicode>`);
-            lines.push('        </TextEquiv>');
-            lines.push('      </TextLine>');
-        });
-
-        lines.push('    </TextRegion>');
+            lines.push('    </TextRegion>');
+        }
         lines.push('  </Page>');
         lines.push('</PcGts>');
-
         return lines.join('\n');
+    }
+
+    appendPageLine(lines, segment, index, usedIds) {
+        let lineId = segment.id;
+        if (!lineId) {
+            lineId = `line_${index + 1}`;
+            while (usedIds.has(lineId)) lineId += '_new';
+            usedIds.add(lineId);
+        }
+
+        lines.push(`      <TextLine id="${this.escapeXml(lineId)}">`);
+        // Only real geometry is written. A line without a polygon (LLM output, inserted
+        // in the editor) gets no Coords rather than an invented position on the page.
+        if (segment.polygon) {
+            lines.push(`        <Coords points="${this.escapeXml(segment.polygon)}"/>`);
+        }
+
+        // Add baseline if available
+        if (segment.baseline) {
+            lines.push(`        <Baseline points="${this.escapeXml(segment.baseline)}"/>`);
+        }
+
+        // Add text content
+        const text = this.escapeXml(segment.text || '');
+        // PAGE-XML imports carry the source conf (or null). Keep it instead of
+        // re-deriving a number from the category, which changed or invented values.
+        const confidence = 'conf' in segment ? segment.conf : this.mapConfidenceToNumber(segment.confidence);
+
+        lines.push(`        <TextEquiv${confidence !== null && confidence !== undefined ? ` conf="${confidence}"` : ''}>`);
+        lines.push(`          <Unicode>${text}</Unicode>`);
+        lines.push('        </TextEquiv>');
+        lines.push('      </TextLine>');
     }
 
     /**
@@ -747,6 +775,7 @@ ${bodyLines.join('\n')}
                 transcription: {
                     raw: transcription.raw || '',
                     segments: transcription.segments || [],
+                    pageLayout: transcription.pageLayout,
                     lines: transcription.lines || [],
                     provider: transcription.provider || '',
                     model: transcription.model || ''
