@@ -814,6 +814,16 @@ function denormalizeText(normalizedText, originalStructured) {
     const normalizedLines = normalizedText.split('\n');
     const originalLines = originalStructured.split('\n');
 
+    // Unchanged lines before and after the edit keep their original by position,
+    // because lines with the same words can have different indentation
+    const added = normalizedLines.length - originalLines.length;
+    const isUnchanged = (index, origIndex) => normalizedLines[index].trimStart() === originalLines[origIndex].trimStart();
+    const shorter = Math.min(normalizedLines.length, originalLines.length);
+    let head = 0;
+    while (head < shorter && isUnchanged(head, head)) head++;
+    let tail = normalizedLines.length;
+    while (tail > head && tail - added > head && isUnchanged(tail - 1, tail - 1 - added)) tail--;
+
     // Build a map of content -> leading whitespace from original
     const indentMap = new Map();
     for (const line of originalLines) {
@@ -826,11 +836,14 @@ function denormalizeText(normalizedText, originalStructured) {
 
     // Apply indentation to normalized lines where we have a match
     return normalizedLines.map((line, index) => {
+        if (index < head) return originalLines[index];
+        if (index >= tail) return originalLines[index - added];
+
         const trimmed = line.trimStart();
         if (!trimmed) return line; // Empty or whitespace-only line
 
-        // Try to find matching indent from original
-        if (indentMap.has(trimmed)) {
+        // Lines were added or removed: try to find matching indent from original
+        if (added !== 0 && indentMap.has(trimmed)) {
             return indentMap.get(trimmed) + trimmed;
         }
 

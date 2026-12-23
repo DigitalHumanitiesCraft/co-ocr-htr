@@ -220,3 +220,39 @@ describe('Editor change statistics', () => {
     expect(document.getElementById('changeStats').textContent).toMatch(/^1\b/);
   });
 });
+
+describe('Editor normalized view', () => {
+  /** Edits the text in the normalized view and returns what is stored. */
+  const editNormalized = (raw, edit) => {
+    vi.clearAllMocks();
+    mockState.transcription.raw = raw;
+    document.body.innerHTML = '<div id="editorContent"></div>';
+    initEditor();
+    document.getElementById('viewNormalized').click();
+    const editor = document.getElementById('transcriptionText');
+    editor.value = edit(editor.value);
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+    const stored = appState.setTranscriptionRaw.mock.lastCall[0];
+    document.getElementById('viewStructured').click();
+    expect(editor.value).toBe(stored);
+    return stored;
+  };
+
+  it('keeps the indentation while typing', () => {
+    expect(editNormalized('Item\n  wine\n    red', text => {
+      expect(text).toBe('Item\nwine\nred');
+      return text.replace('wine', 'wines');
+    })).toBe('Item\n  wines\n    red');
+  });
+
+  it('keeps the indentation of lines with the same words', () => {
+    expect(editNormalized('Item\n  Item\n    Item\nend', text => text.replace('end', 'ends')))
+      .toBe('Item\n  Item\n    Item\nends');
+    expect(editNormalized('Item\n  Item\n    Item', text => `new\n${text}`))
+      .toBe('new\nItem\n  Item\n    Item');
+  });
+
+  it('keeps the indentation of a line that briefly equals another', () => {
+    expect(editNormalized('ab\n    a', text => text.replace('ab', 'a'))).toBe('a\n    a');
+  });
+});
