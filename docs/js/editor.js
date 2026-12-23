@@ -154,8 +154,8 @@ function renderEditor(transcription, { preserveHistory = false } = {}) {
     if (!text) {
         container.innerHTML = `
             <div class="editor-empty-state">
-                <p>${t('dynamic.noTranscription')}</p>
-                <p class="text-secondary">${t('dynamic.clickTranscribe')}</p>
+                <p data-i18n="dynamic.noTranscription">${t('dynamic.noTranscription')}</p>
+                <p class="text-secondary" data-i18n="dynamic.clickTranscribe">${t('dynamic.clickTranscribe')}</p>
             </div>
         `;
         textarea = null;
@@ -170,23 +170,23 @@ function renderEditor(transcription, { preserveHistory = false } = {}) {
     container.innerHTML = `
         <div class="editor-toolbar-secondary">
             <div class="view-mode-toggle">
-                <button class="view-mode-btn active" id="viewStructured" title="${t('editor.structuredTitle')}">
+                <button class="view-mode-btn active" id="viewStructured" data-i18n-title="editor.structuredTitle" title="${t('editor.structuredTitle')}">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M21 10H3M21 6H3M21 14H3M21 18H10"/>
                     </svg>
-                    <span>${t('dynamic.structured')}</span>
+                    <span data-i18n="dynamic.structured">${t('dynamic.structured')}</span>
                 </button>
-                <button class="view-mode-btn" id="viewNormalized" title="${t('editor.normalizedTitle')}">
+                <button class="view-mode-btn" id="viewNormalized" data-i18n-title="editor.normalizedTitle" title="${t('editor.normalizedTitle')}">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M21 6H3M21 10H3M21 14H3M21 18H3"/>
                     </svg>
-                    <span>${t('dynamic.normalized')}</span>
+                    <span data-i18n="dynamic.normalized">${t('dynamic.normalized')}</span>
                 </button>
             </div>
             <div class="editor-toolbar-right">
-                <label class="checkbox-wrapper" title="${t('editor.diffTooltip')}">
+                <label class="checkbox-wrapper" data-i18n-title="editor.diffTooltip" title="${t('editor.diffTooltip')}">
                     <input type="checkbox" id="showChanges">
-                    <span>${t('editor.diffLabel')}</span>
+                    <span data-i18n="editor.diffLabel">${t('editor.diffLabel')}</span>
                 </label>
                 <span class="change-stats" id="changeStats"></span>
             </div>
@@ -198,6 +198,7 @@ function renderEditor(transcription, { preserveHistory = false } = {}) {
                     id="transcriptionText"
                     class="editor-textarea"
                     spellcheck="false"
+                    data-i18n-placeholder="editor.placeholder"
                     placeholder="${t('editor.placeholder')}"
                 ></textarea>
             </div>
