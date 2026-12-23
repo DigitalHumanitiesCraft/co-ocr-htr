@@ -299,14 +299,17 @@ describe('StorageService', () => {
       return () => { storage._withStore = withStore; };
     };
 
-    it('should restore the copy after several refused saves', async () => {
+    it('should restore the copy after several refused saves in the same millisecond', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
       await storage.saveSession('proj1', { transcription: { raw: 'old' } });
       const allowWrites = refuseWrites();
       for (let i = 0; i < 6; i++) {
         await expect(storage.saveSession('proj1', { transcription: { raw: `typed ${i}` } })).rejects.toThrow('full');
       }
       allowWrites();
+      vi.advanceTimersByTime(1000);
       close(storage, 'typed 6');
+      vi.useRealTimers();
 
       expect((await storage.loadSession('proj1')).transcription.raw).toBe('typed 6');
     });

@@ -350,7 +350,8 @@ class StorageService {
     try {
       await this._withStore(IDB_STORES.SESSIONS, 'readwrite', (store) => store.put(record));
     } catch (error) {
-      this._savedStates.set(projectId, states().filter(state => state !== record.savedAt));
+      // Only this save: another one may carry the same millisecond
+      this._savedStates.set(projectId, states().filter((_, i, all) => i !== all.lastIndexOf(record.savedAt)));
       throw error;
     }
     this._savedStates.set(projectId, states().slice(states().indexOf(record.savedAt)));
