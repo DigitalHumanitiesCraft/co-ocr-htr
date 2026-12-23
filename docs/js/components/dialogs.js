@@ -1754,7 +1754,11 @@ class DialogManager {
                     includeValidation,
                     includeMetadata
                 });
-                this.showToast(t('toast.exportedPages', { count: result.pageCount, filename: result.filename }), 'success');
+                if (result.saveError) {
+                    this.showToast(t('toast.exportedPagesUnsaved', { count: result.pageCount, filename: result.filename, message: result.saveError.message }), 'warning');
+                } else {
+                    this.showToast(t('toast.exportedPages', { count: result.pageCount, filename: result.filename }), 'success');
+                }
             } catch (error) {
                 console.error('ZIP export failed:', error);
                 this.showToast(t('toast.exportFailed', { message: error.message }), 'error');

@@ -404,6 +404,7 @@
       "other": "{count} lines ({lines}) have no coordinates and were written without Coords, which the PAGE schema requires."
     },
     "exportedPages": "Exported {count} pages as {filename}",
+    "exportedPagesUnsaved": "Exported {count} pages as {filename}, but saving the project in the browser failed. Keep the ZIP: {message}",
     "exportFailed": "Export failed: {message}",
     "pageXmlOrderUnsupported": "{name} has a missing text region or an unsupported PAGE reading order. Keep the original XML and check the groups and region references.",
     "loadedFile": "Loaded: {name}",

@@ -404,6 +404,7 @@
       "other": "{count} Zeilen ({lines}) haben keine Koordinaten und wurden ohne Coords geschrieben, die das PAGE-Schema verlangt."
     },
     "exportedPages": "{count} Seiten als {filename} exportiert",
+    "exportedPagesUnsaved": "{count} Seiten als {filename} exportiert, aber das Speichern des Projekts im Browser ist fehlgeschlagen. ZIP aufbewahren: {message}",
     "exportFailed": "Export fehlgeschlagen: {message}",
     "pageXmlOrderUnsupported": "In {name} fehlt eine Textregion oder die PAGE-Lesereihenfolge lässt sich nicht ausgeben. Bewahren Sie das Original auf und prüfen Sie Gruppen und Regionsverweise.",
     "loadedFile": "Geladen: {name}",

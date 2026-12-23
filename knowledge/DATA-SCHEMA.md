@@ -83,7 +83,7 @@ Test a page with a heading and a paragraph. Correct the paragraph, switch pages,
 
 Each index belongs to the ordered group that contains it. For example, an unordered group can contain two ordered groups whose numbering both starts at zero. The editor keeps the nested group structure, group IDs and references separately from the sequence of text lines. A page saved with an earlier version may hold only a flat list of references. Its export can recover that list, but the original file is needed to reconstruct any lost groups.
 
-PAGE export stops when a reference points outside the exported text regions, a group contains duplicate indices, or the tree contains unsupported metadata. This applies to each page in a ZIP. Keep the original file for graphics and other non-text regions. An operator can still export corrected text separately when PAGE export is blocked.
+PAGE export stops when a reference points outside the exported text regions, a group contains duplicate indices, or the tree contains unsupported metadata. This applies to each page in a ZIP. File names in the ZIP come from the page name or IIIF label. Characters and names that Windows refuses are replaced, long labels are shortened in the middle, equal names are numbered, and only an image extension is removed. Keep the original file for graphics and other non-text regions. An operator can still export corrected text separately when PAGE export is blocked.
 
 ### Assigning an inserted line locally
 

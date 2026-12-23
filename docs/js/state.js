@@ -1250,13 +1250,14 @@ class AppState extends EventTarget {
   }
 
   async _saveSession(unloading = false) {
-    const projectId = this.data.project.id;
-    if (!projectId) return;
-
-    // Save current page data before session save
+    // Save current page data before session save, also without a project,
+    // because the ZIP export reads the pages from memory
     this._saveCurrentPageTranscription();
     this._saveCurrentPageDescription();
     this._saveCurrentPageValidation();
+
+    const projectId = this.data.project.id;
+    if (!projectId) return;
 
     // Session data -- images are stored separately in IDB images store
     const { dataUrl: _docImg, ...documentWithoutImage } = this.data.document;

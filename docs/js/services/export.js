@@ -38,6 +38,25 @@ function withBom(content, format) {
     return format === 'json' ? content : '﻿' + content;
 }
 
+const IMAGE_EXTENSION = /\.(jpe?g|png|webp|tiff?|jp2)$/i;
+const MAX_NAME_LENGTH = 60; // folder and file repeat the name inside Windows' path limit of 260
+
+/**
+ * File name without extension that unpacks on Windows. Page names can be IIIF
+ * labels, so only an image extension is removed: "fol.1r" stays whole.
+ */
+function fileBaseName(filename, fallback) {
+    let name = (filename || '').normalize('NFC').trim()
+        .replace(IMAGE_EXTENSION, '')
+        .replace(/[?"|*:<>\\/]|\p{Cc}/gu, '_');
+    const chars = [...name];
+    // Shorten in the middle, because the folio usually stands at the end of a label
+    if (chars.length > MAX_NAME_LENGTH) name = `${chars.slice(0, 28).join('')}...${chars.slice(-29).join('')}`;
+    name = name.replace(/^\s+|[.\s]+$/g, '');
+    if (/^(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[0-9¹²³])\s*(\.|$)/i.test(name)) name = `_${name}`;
+    return name || fallback;
+}
+
 /**
  * Export Service
  */
@@ -719,9 +738,7 @@ ${bodyLines.join('\n')}
      * Generate filename for export
      */
     generateFilename(state, extension) {
-        const baseName = state.document.filename
-            ? state.document.filename.replace(/\.[^.]+$/, '')
-            : 'transcription';
+        const baseName = fileBaseName(state.document.filename, 'transcription');
 
         const timestamp = new Date().toISOString().slice(0, 10);
 
@@ -790,14 +807,20 @@ ${bodyLines.join('\n')}
      * Export all pages as ZIP archive
      * @param {string} format - Export format per file (txt, json, md, xml, tei)
      * @param {object} options - Export options
-     * @returns {Promise<object>} Result with filename and page count
+     * @returns {Promise<object>} Result with filename, page count and the error of a failed save
      */
     async exportAllPagesZip(format, options = {}) {
         // Load JSZip dynamically (only when needed)
         await this._loadScript('vendor/jszip/jszip.min.js');
 
-        // Flush current page to pageTranscriptions before export
-        await appState.saveSessionNow();
+        // Flush current page to pageTranscriptions before export. With full storage
+        // the archive is the only way to rescue the text, so it is built regardless.
+        let saveError = null;
+        try {
+            await appState.saveSessionNow();
+        } catch (error) {
+            saveError = error;
+        }
 
         const state = appState.getState();
         const pages = state.pages || [];
@@ -809,7 +832,7 @@ ${bodyLines.join('\n')}
 
         // Create ZIP
         const zip = new window.JSZip();
-        const docName = state.document.filename?.replace(/\.[^.]+$/, '') || 'transcription';
+        const docName = fileBaseName(state.document.filename, 'transcription');
         const folder = zip.folder(docName);
 
         let exportedCount = 0;
@@ -850,8 +873,7 @@ ${bodyLines.join('\n')}
             // Generate content for this page
             const content = this._exportPageContent(format, pageState, options);
             const extension = this._getExtension(format);
-            // A label such as "fol. 1r" has no file extension to strip
-            const baseName = page.filename?.replace(/\.[^.\s]+$/, '') || `page_${i + 1}`;
+            const baseName = fileBaseName(page.filename, `page_${i + 1}`);
             let name = baseName;
             for (let n = 2; usedNames.has(name.toLowerCase()); n++) name = `${baseName}_${n}`;
             usedNames.add(name.toLowerCase());
@@ -883,7 +905,7 @@ ${bodyLines.join('\n')}
 
         this.download(blob, zipFilename, 'application/zip');
 
-        return { filename: zipFilename, pageCount: exportedCount };
+        return { filename: zipFilename, pageCount: exportedCount, saveError };
     }
 
     /**

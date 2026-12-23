@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appState } from '../js/state.js';
 import { ExportService } from '../js/services/export.js';
+import { storage } from '../js/services/storage.js';
 
 beforeAll(() => {
   // The vendored build is a classic script, as the page loads it
@@ -60,5 +61,41 @@ describe('ZIP export of all pages', () => {
       'Blank_2.txt': 'text of page 4',
       'blank_2_2.txt': 'text of page 5'
     });
+  });
+
+  it.each([
+    [['fol.1r', 'p.12', 'a.JPG', 'b.jpeg', 'c.png', 'd.tif', 'e.tiff', 'f.webp', 'g.jp2'],
+      ['fol.1r', 'p.12', 'a', 'b', 'c', 'd', 'e', 'f', 'g']],
+    [['1r?', '1r*', 'a/b\\c:d', '<"|>', 'tab\there'], ['1r_', '1r__2', 'a_b_c_d', '____', 'tab_here']],
+    [['CON', 'nul.1', 'com1.jpg', 'Console'], ['_CON', '_nul.1', '_com1', 'Console']],
+    [['end. .', ' fol. ', '...', 'manifest'], ['end', 'fol', 'page_3', 'manifest_2']],
+    [[`${'long title '.repeat(20)}fol. 12r`, `${'long title '.repeat(20)}fol. 12v`],
+      ['long title long title long t...ong title long title fol. 12r', 'long title long title long t...ong title long title fol. 12v']]
+  ])('names the files so that they unpack on Windows: %j', async (labels, names) => {
+    loadPages(labels);
+    const { texts } = await exportTexts();
+    expect(texts).toEqual(Object.fromEntries(names.map((name, i) => [`${name}.txt`, `text of page ${i + 1}`])));
+  });
+
+  it('cleans the names of the archive and its folder', async () => {
+    loadPages(['fol.1r: recto?']);
+    const { result } = await exportTexts();
+    expect(result.filename).toMatch(/^fol\.1r_ recto__\d{4}-\d\d-\d\d\.zip$/);
+    const zip = await window.JSZip.loadAsync(archive);
+    expect(Object.keys(zip.files)).toContain('fol.1r_ recto_/');
+  });
+
+  it.each([true, false])('exports the state in memory when nothing can be stored (project exists: %s)', async (exists) => {
+    loadPages(['a.jpg', 'b.jpg']);
+    if (!exists) appState.data.project.id = null;
+    appState.setTranscriptionRaw('typed just now', { syncSegments: true });
+    const save = vi.spyOn(storage, 'saveSession').mockRejectedValue(new Error('Quota exceeded'));
+    try {
+      const { result, texts } = await exportTexts();
+      expect(texts).toEqual({ 'a.txt': 'text of page 1', 'b.txt': 'typed just now' });
+      expect(result.saveError?.message).toBe(exists ? 'Quota exceeded' : undefined);
+    } finally {
+      save.mockRestore();
+    }
   });
 });

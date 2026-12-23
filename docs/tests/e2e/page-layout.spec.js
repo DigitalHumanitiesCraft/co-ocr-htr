@@ -84,3 +84,16 @@ test('preserves imported regions and isolates page layouts in a real ZIP', async
     expect(result.indices).toEqual(['1', '3']);
     expect(result.other).toEqual([['region_0', 'Second page']]);
 });
+
+test('the ZIP is delivered with a warning when the browser cannot save', async ({ page }) => {
+    await page.evaluate(async () => {
+        const { storage } = await import('/js/services/storage.js');
+        storage.saveSession = async () => { throw new Error('Quota exceeded'); };
+    });
+    await page.locator('#btnExport').click();
+    await page.locator('#exportDialog [data-scope=all]').click();
+    const download = page.waitForEvent('download');
+    await page.locator('#downloadExport').click();
+    expect((await download).suggestedFilename()).toMatch(/^first_.*\.zip$/);
+    await expect(page.locator('.toast-warning', { hasText: 'saving the project in the browser failed' })).toBeInViewport();
+});

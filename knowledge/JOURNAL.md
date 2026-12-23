@@ -1345,3 +1345,13 @@ Two checks showed faults in the code.
 - The normalized view looked up the indentation by the words of a line. Lines with the same words all received the first indentation, and a line that briefly equalled another took over its indentation. Unchanged lines now keep their original by position.
 
 The Playwright specs joined the CI workflow, with a small Node server in place of the `serve` package. The service worker cache is now `coocr-v11`.
+
+## ZIP names, full storage and the view after a page change (2026-12-23)
+
+A review of the previous corrections led to three changes, each with a check that failed with its fault planted.
+
+- Names in the ZIP kept characters that Windows refuses, and "fol.1r" still lost its folio. The [naming rule](DATA-SCHEMA.md#page-text-regions) now also covers the archive, its folder and single exports.
+- A failed save stopped the ZIP export. The export now uses the state in memory and warns that the project was not saved.
+- After a page change the editor showed the structured view but still worked as normalized, so typed indentation was not stored. Every new page now starts in the structured view.
+
+The service worker cache is now `coocr-v12`.
