@@ -250,6 +250,21 @@ describe('Editor normalized view', () => {
       .toBe('Item\n  Item\n    Item\nends');
     expect(editNormalized('Item\n  Item\n    Item', text => `new\n${text}`))
       .toBe('new\nItem\n  Item\n    Item');
+    expect(editNormalized('Item\n  Item\n    Item', text => `${text}\nnew`))
+      .toBe('Item\n  Item\n    Item\nnew');
+  });
+
+  it('ends with the page, so that typed indentation on the next page is stored', () => {
+    editNormalized('Item\n  wine', text => text);
+    document.getElementById('viewNormalized').click();
+    mockState.transcription.raw = 'next page';
+    appState.addEventListener.mock.calls.find(([name]) => name === 'pageChanged')[1]();
+
+    const editor = document.getElementById('transcriptionText');
+    expect(document.getElementById('viewStructured').classList.contains('active')).toBe(true);
+    editor.value = '    next page';
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(appState.setTranscriptionRaw).toHaveBeenLastCalledWith('    next page', { syncSegments: true });
   });
 
   it('keeps the indentation of a line that briefly equals another', () => {

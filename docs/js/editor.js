@@ -147,6 +147,9 @@ function renderEditor(transcription, { preserveHistory = false } = {}) {
     const container = getById('editorContent');
     if (!container) return;
 
+    // The new markup starts in the structured view
+    isNormalizedView = false;
+
     // Get the raw text from transcription
     const text = transcription?.raw || '';
 
