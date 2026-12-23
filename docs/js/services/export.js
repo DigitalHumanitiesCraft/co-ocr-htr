@@ -813,6 +813,9 @@ ${bodyLines.join('\n')}
         const folder = zip.folder(docName);
 
         let exportedCount = 0;
+        // IIIF labels repeat ("blank"), and a second file of the same name would
+        // replace the first. Lower case, because Windows ignores case on unpacking.
+        const usedNames = new Set(['manifest']);
 
         for (let i = 0; i < pages.length; i++) {
             const page = pages[i];
@@ -847,7 +850,12 @@ ${bodyLines.join('\n')}
             // Generate content for this page
             const content = this._exportPageContent(format, pageState, options);
             const extension = this._getExtension(format);
-            const filename = `${page.filename?.replace(/\.[^.]+$/, '') || `page_${i + 1}`}.${extension}`;
+            // A label such as "fol. 1r" has no file extension to strip
+            const baseName = page.filename?.replace(/\.[^.\s]+$/, '') || `page_${i + 1}`;
+            let name = baseName;
+            for (let n = 2; usedNames.has(name.toLowerCase()); n++) name = `${baseName}_${n}`;
+            usedNames.add(name.toLowerCase());
+            const filename = `${name}.${extension}`;
 
             folder.file(filename, withBom(content, format));
             exportedCount++;
