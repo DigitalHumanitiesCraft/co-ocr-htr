@@ -855,6 +855,22 @@ describe('AppState', () => {
       const state = appState.getState();
       expect(state.batchTranscriptions).toHaveLength(2);
       expect(state.pageTranscriptions['p1'].raw).toBe('text1');
+      expect(state.pageTranscriptions['p2'].raw).toBe('text2');
+    });
+
+    it('should show each page its own batch text', () => {
+      appState.setPages([{ id: 'p1', filename: 'a.jpg' }, { id: 'p2', filename: 'b.jpg' }, { id: 'p3', filename: 'c.jpg' }]);
+      appState.goToPage(2);
+
+      appState.setBatchTranscriptions([
+        { pageId: 'p1', success: true, transcription: { raw: 'text1' } },
+        { pageId: 'p2', success: true, transcription: { raw: 'text2' } }
+      ]);
+
+      appState.goToPage(0);
+      expect(appState.getState().transcription.raw).toBe('text1');
+      appState.goToPage(1);
+      expect(appState.getState().transcription.raw).toBe('text2');
     });
 
     it('should emit batchTranscriptionComplete event', () => {
@@ -996,6 +1012,24 @@ describe('AppState', () => {
       expect(state.validation.summary).toBeNull();
       expect(state.validation.timestamp).toBeNull();
       expect(state.validation.customPrompt).toBe('');
+    });
+
+    it('should restore each page with its own image', async () => {
+      storage.getProject.mockResolvedValue({ id: 'proj-1', name: 'Project 1' });
+      storage.loadSession.mockResolvedValue({
+        document: { id: 'p2', filename: 'b.jpg' },
+        pages: [{ id: 'p1', filename: 'a.jpg' }, { id: 'p2', filename: 'b.jpg' }],
+        currentPageIndex: 1
+      });
+      storage.loadAllImages.mockResolvedValueOnce({ p1: 'data:,one', p2: 'data:,two' });
+
+      await appState.restoreSession('proj-1');
+
+      const { pages, document: current, image } = appState.getState();
+      expect(pages.map(page => page.dataUrl)).toEqual(['data:,one', 'data:,two']);
+      expect([current.dataUrl, image.url]).toEqual(['data:,two', 'data:,two']);
+      appState.goToPage(0);
+      expect(appState.getState().image.url).toBe('data:,one');
     });
 
     it('should emit validationComplete on restore when validation status is complete', async () => {

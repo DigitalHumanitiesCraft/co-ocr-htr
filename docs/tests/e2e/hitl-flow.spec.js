@@ -9,7 +9,7 @@
  */
 import { test, expect } from './fixtures.js';
 
-/** Mock validation results injected into appState */
+/** Mock validation results injected into appState; the words stand on these lines of the sample */
 const MOCK_VALIDATION_RESULTS = {
     rules: [
         { name: 'Line Count', type: 'success', message: '15 lines', lines: [] },
@@ -20,24 +20,24 @@ const MOCK_VALIDATION_RESULTS = {
         issues: [
             {
                 line: 1,
-                text: 'ANTIDOTARIVM',
-                suggestion: 'ANTIDOTARIUM',
+                text: 'AUTHORES',
+                suggestion: 'AVTHORES',
                 type: 'ocr_artifact',
                 explanation: 'V/U confusion typical in OCR of early print.',
             },
             {
                 line: 3,
-                text: 'medicinae',
-                suggestion: 'medicinae',
+                text: 'Agricola',
+                suggestion: 'Agricola',
                 type: 'spelling',
                 explanation: 'Correct as-is, included for confidence.',
             },
             {
                 line: 5,
-                text: 'recepisse',
-                suggestion: 'recepisse',
+                text: 'Baubinus',
+                suggestion: 'Bauhinus',
                 type: 'plausibility',
-                explanation: 'Form is plausible in context.',
+                explanation: 'b/h confusion in a name.',
             },
         ],
     },
@@ -145,8 +145,8 @@ test.describe('HITL Flow: Apply Suggestion', () => {
 
         // First issue should show the OCR artifact
         const firstIssue = issues.nth(0);
-        await expect(firstIssue.locator('.issue-text')).toContainText('ANTIDOTARIVM');
-        await expect(firstIssue.locator('.issue-suggestion')).toContainText('ANTIDOTARIUM');
+        await expect(firstIssue.locator('.issue-text')).toContainText('AUTHORES');
+        await expect(firstIssue.locator('.issue-suggestion')).toContainText('AVTHORES');
     });
 
     test('should show Apply button on issues with suggestions', async ({ page }) => {
@@ -156,22 +156,19 @@ test.describe('HITL Flow: Apply Suggestion', () => {
     });
 
     test('should apply a suggestion and update editor text', async ({ page }) => {
-        const textBefore = await page.inputValue('#transcriptionText');
+        await expect(page.locator('#transcriptionText')).toHaveValue(/AUTHORES/);
 
-        // Only test apply if the source text is in the editor
-        if (textBefore.includes('ANTIDOTARIVM')) {
-            // Click Apply on the first issue
-            const firstApplyBtn = page.locator('.issue-apply-btn').first();
-            await firstApplyBtn.click();
+        // Click Apply on the first issue
+        const firstApplyBtn = page.locator('.issue-apply-btn').first();
+        await firstApplyBtn.click();
 
-            // Editor text should be updated
-            const textAfter = await page.inputValue('#transcriptionText');
-            expect(textAfter).toContain('ANTIDOTARIUM');
-            expect(textAfter).not.toContain('ANTIDOTARIVM');
+        // Editor text should be updated
+        const textAfter = await page.inputValue('#transcriptionText');
+        expect(textAfter).toContain('AVTHORES');
+        expect(textAfter).not.toContain('AUTHORES');
 
-            // Apply button should be disabled after application
-            await expect(firstApplyBtn).toBeDisabled();
-        }
+        // Apply button should be disabled after application
+        await expect(firstApplyBtn).toBeDisabled();
     });
 });
 
@@ -183,24 +180,22 @@ test.describe('HITL Flow: Diff View', () => {
     });
 
     test('should toggle diff view after applying a suggestion', async ({ page }) => {
-        const textBefore = await page.inputValue('#transcriptionText');
+        await expect(page.locator('#transcriptionText')).toHaveValue(/AUTHORES/);
 
-        if (textBefore.includes('ANTIDOTARIVM')) {
-            // Apply first suggestion
-            await page.locator('.issue-apply-btn').first().click();
+        // Apply first suggestion
+        await page.locator('.issue-apply-btn').first().click();
 
-            // Enable diff view via the checkbox
-            const showChanges = page.locator('#showChanges');
-            await showChanges.check();
+        // Enable diff view via the checkbox
+        const showChanges = page.locator('#showChanges');
+        await showChanges.check();
 
-            // Diff display should become visible
-            const diffDisplay = page.locator('#diffDisplay');
-            await expect(diffDisplay).toBeVisible();
+        // Diff display should become visible
+        const diffDisplay = page.locator('#diffDisplay');
+        await expect(diffDisplay).toBeVisible();
 
-            // Should contain diff-modified lines
-            const modifiedLines = page.locator('.diff-modified');
-            await expect(modifiedLines.first()).toBeVisible();
-        }
+        // Should contain diff-modified lines
+        const modifiedLines = page.locator('.diff-modified');
+        await expect(modifiedLines.first()).toBeVisible();
     });
 });
 
@@ -212,40 +207,36 @@ test.describe('HITL Flow: Undo/Redo', () => {
     });
 
     test('should undo an applied suggestion', async ({ page }) => {
-        const textBefore = await page.inputValue('#transcriptionText');
+        await expect(page.locator('#transcriptionText')).toHaveValue(/AUTHORES/);
 
-        if (textBefore.includes('ANTIDOTARIVM')) {
-            // Apply first suggestion
-            await page.locator('.issue-apply-btn').first().click();
-            const textAfterApply = await page.inputValue('#transcriptionText');
-            expect(textAfterApply).toContain('ANTIDOTARIUM');
+        // Apply first suggestion
+        await page.locator('.issue-apply-btn').first().click();
+        const textAfterApply = await page.inputValue('#transcriptionText');
+        expect(textAfterApply).toContain('AVTHORES');
 
-            // Click Undo
-            const undoBtn = page.locator('#btnUndo');
-            await expect(undoBtn).not.toBeDisabled();
-            await undoBtn.click();
+        // Click Undo
+        const undoBtn = page.locator('#btnUndo');
+        await expect(undoBtn).not.toBeDisabled();
+        await undoBtn.click();
 
-            // Text should be reverted
-            const textAfterUndo = await page.inputValue('#transcriptionText');
-            expect(textAfterUndo).toContain('ANTIDOTARIVM');
-        }
+        // Text should be reverted
+        const textAfterUndo = await page.inputValue('#transcriptionText');
+        expect(textAfterUndo).toContain('AUTHORES');
     });
 
     test('should redo after undo', async ({ page }) => {
-        const textBefore = await page.inputValue('#transcriptionText');
+        await expect(page.locator('#transcriptionText')).toHaveValue(/AUTHORES/);
 
-        if (textBefore.includes('ANTIDOTARIVM')) {
-            // Apply -> Undo -> Redo
-            await page.locator('.issue-apply-btn').first().click();
-            await page.locator('#btnUndo').click();
+        // Apply -> Undo -> Redo
+        await page.locator('.issue-apply-btn').first().click();
+        await page.locator('#btnUndo').click();
 
-            const redoBtn = page.locator('#btnRedo');
-            await expect(redoBtn).not.toBeDisabled();
-            await redoBtn.click();
+        const redoBtn = page.locator('#btnRedo');
+        await expect(redoBtn).not.toBeDisabled();
+        await redoBtn.click();
 
-            const textAfterRedo = await page.inputValue('#transcriptionText');
-            expect(textAfterRedo).toContain('ANTIDOTARIUM');
-        }
+        const textAfterRedo = await page.inputValue('#transcriptionText');
+        expect(textAfterRedo).toContain('AVTHORES');
     });
 });
 
@@ -255,7 +246,7 @@ test.describe('HITL Flow: Apply All', () => {
         await cacheModules(page);
     });
 
-    test('should show Apply All button when multiple suggestions exist', async ({ page }) => {
+    test('should apply all suggestions with one click', async ({ page }) => {
         // Inject results with multiple applicable suggestions
         await page.evaluate((results) => {
             window.__e2eModules.appState.setValidationResults(results);
@@ -271,13 +262,8 @@ test.describe('HITL Flow: Apply All', () => {
 
         await page.waitForSelector('.validation-issue');
 
-        // The Apply All button should be visible if there are 2+ applicable suggestions
-        const applyAllBtn = page.locator('#applyAllLlmIssuesBtn');
-        // It may or may not exist depending on how many distinct suggestions there are
-        const count = await applyAllBtn.count();
-        if (count > 0) {
-            await expect(applyAllBtn).toBeVisible();
-        }
+        await page.locator('#applyAllLlmIssuesBtn').click();
+        await expect(page.locator('#transcriptionText')).toHaveValue(/AVTHORES[^]*Bauhinus/);
     });
 });
 

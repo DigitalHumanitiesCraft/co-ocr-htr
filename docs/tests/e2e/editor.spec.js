@@ -48,6 +48,39 @@ async function resume(page) {
     await page.waitForSelector('#transcriptionText');
 }
 
+test('typing directly before the tab is closed is kept', async ({ page, context }) => {
+    await openApp(page);
+    await loadSample(page);
+    await page.waitForTimeout(2500);
+    await type(page, 'LAST WORDS ');
+    const closed = page.waitForEvent('close');
+    await page.close({ runBeforeUnload: true });
+    await closed;
+
+    const reopened = await context.newPage();
+    await reopened.goto('/');
+    await resume(reopened);
+    await expect(reopened.locator('#transcriptionText')).toHaveValue(/^LAST WORDS /);
+});
+
+test('redone text is stored and shown after a reload', async ({ page }) => {
+    await openApp(page);
+    await loadSample(page);
+    const editor = page.locator('#transcriptionText');
+    await type(page, 'REDONE ');
+    await editor.blur(); // closes the undo step
+    await page.locator('#btnUndo').click();
+    await expect(editor).not.toHaveValue(/^REDONE /);
+    await page.waitForTimeout(2500); // the undone text is stored
+    await page.locator('#btnRedo').click();
+    await expect(editor).toHaveValue(/^REDONE /);
+    await page.waitForTimeout(2500);
+
+    await page.reload();
+    await resume(page);
+    await expect(editor).toHaveValue(/^REDONE /);
+});
+
 async function openSampleInTwoTabs(page) {
     await openApp(page);
     await loadSample(page);
