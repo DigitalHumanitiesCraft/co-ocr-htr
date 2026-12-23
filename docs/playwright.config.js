@@ -21,9 +21,10 @@ export default defineConfig({
         },
     ],
     webServer: {
-        command: 'npx serve . -l 3210 --no-clipboard',
+        command: 'node scripts/serve.js 3210',
         port: 3210,
-        reuseExistingServer: !process.env.CI,
+        // A server already on the port may serve another checkout
+        reuseExistingServer: false,
         timeout: 30_000,
     },
 });

@@ -22,3 +22,5 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npx vitest run
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run test:e2e

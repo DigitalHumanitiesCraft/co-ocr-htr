@@ -124,6 +124,7 @@ docs/
 ├── samples/
 │   ├── index.json          # Sample manifest
 │   └── <sample>/           # Demo data, one folder per sample
+├── scripts/serve.js        # Static server for the Playwright specs
 └── tests/                  # Vitest unit tests, e2e/ Playwright specs (see TESTING.md)
 ```
 

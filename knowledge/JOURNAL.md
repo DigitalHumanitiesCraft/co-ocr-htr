@@ -1334,3 +1334,14 @@ A review of the editor corrections found that the localStorage copy could replac
 Known limit: two tabs with the same project overwrite each other by auto-save, as before, and the last typing of a stale tab is dropped on reload without notice.
 
 Storing the second version as a project of its own was tried and rejected. It reported conflicts with a single tab, among others after refused auto-saves and in projects saved by the published version, created several projects while images were written slowly, and kept a project from opening when storage was full. The added machinery was out of proportion for this app.
+
+## Checks for faults no test noticed (2026-12-23)
+
+An independent audit planted faults that the suites did not notice. Each now has a check that failed with its fault planted: the text of each batch page, the content of the ZIP, redo before a reload, the indentation in the normalized view, the image of each restored page and saving when the page closes. Four cases of the review flow had skipped their assertions, because the sample lacks the word they waited for. They now use words of the sample and fail without them, and the case for applying all suggestions clicks the button.
+
+Two checks showed faults in the code.
+
+- The ZIP lost pages without notice when their file names coincided. IIIF labels are used as names, and "fol. 1r" and "fol. 1v" both became "fol", because everything after the last dot counted as an extension. The export now strips only an extension without spaces and numbers repeated names.
+- The normalized view looked up the indentation by the words of a line. Lines with the same words all received the first indentation, and a line that briefly equalled another took over its indentation. Unchanged lines now keep their original by position.
+
+The Playwright specs joined the CI workflow, with a small Node server in place of the `serve` package. The service worker cache is now `coocr-v11`.
