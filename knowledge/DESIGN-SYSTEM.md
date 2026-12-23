@@ -405,6 +405,8 @@ I. Load ─── II. Transcribe ─── III. Validate ─── IV. Export
 | Active | Filled circle, accent | Accent text, underline |
 | Complete | Checkmark, success | Success text |
 
+Describing is optional. Its step completes only when the page has a description, never because a later step was reached.
+
 ### 6.6 Dialogs
 
 **Structure:**

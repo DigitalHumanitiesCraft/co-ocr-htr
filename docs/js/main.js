@@ -1245,6 +1245,11 @@ function updateWorkflowStep(stepNum, state) {
     if (state === 'active') {
         for (let i = 1; i < stepNum; i++) {
             const prevStep = document.querySelector(`.workflow-step[data-step="${i}"]`);
+            // Describing is optional, so a later step says nothing about it
+            if (i === 3 && !appState.getState().description?.raw) {
+                prevStep?.classList.remove('active');
+                continue;
+            }
             if (prevStep && !prevStep.classList.contains('completed')) {
                 prevStep.classList.remove('active');
                 prevStep.classList.add('completed');
