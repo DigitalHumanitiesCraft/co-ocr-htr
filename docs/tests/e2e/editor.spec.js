@@ -20,8 +20,6 @@ async function openApp(page, lang = 'en') {
 async function loadSample(page) {
     await page.evaluate(async () => {
         const { samplesService } = await import('/js/services/samples.js');
-        const { appState } = await import('/js/state.js');
-        await appState.ensureProject('E2E Editor');
         await samplesService.loadSample('wecker-p015');
     });
     await page.waitForSelector('#transcriptionText');
@@ -42,6 +40,52 @@ test('typing directly before a reload is kept', async ({ page }) => {
         return (await storage.loadSession(storage.getActiveProjectId())).transcription.raw;
     });
     expect(saved.startsWith('LAST WORDS ')).toBe(true);
+});
+
+/** Opens the stored project after a reload or in a second tab. */
+async function resume(page) {
+    await page.locator('dialog[open] button', { hasText: 'Continue' }).click();
+    await page.waitForSelector('#transcriptionText');
+}
+
+async function openSampleInTwoTabs(page) {
+    await openApp(page);
+    await loadSample(page);
+    await page.waitForTimeout(2500);
+    const other = await page.context().newPage();
+    await other.goto('/');
+    await resume(other);
+    return other;
+}
+
+async function type(page, text) {
+    await page.locator('#transcriptionText').press('Control+Home');
+    await page.keyboard.type(text);
+}
+
+const copies = (page) => page.evaluate(() => Object.keys(localStorage).filter(key => key.includes('unsaved')));
+
+test('reloading a stale tab does not replace what the other tab saved', async ({ page }) => {
+    const other = await openSampleInTwoTabs(page);
+    await type(other, 'OTHER ');
+    await other.waitForTimeout(2500);
+    await type(page, 'STALE ');
+    await page.reload();
+    await resume(page);
+
+    await expect(page.locator('#transcriptionText')).toHaveValue(/^OTHER /);
+    expect(await copies(page)).toEqual([]);
+});
+
+test('text typed in another tab after the project was deleted does not stay', async ({ page }) => {
+    const other = await openSampleInTwoTabs(page);
+    await page.evaluate(async () => {
+        const { storage } = await import('/js/services/storage.js');
+        await storage.deleteProject(storage.getActiveProjectId());
+    });
+    await type(other, 'GHOST ');
+    await other.reload();
+    await expect.poll(() => copies(other)).toEqual([]);
 });
 
 /**

@@ -257,6 +257,81 @@ describe('StorageService', () => {
       expect((await storage.loadSession('proj1')).transcription.raw).toBe('later');
     });
 
+    /** The page closes with unsaved text, and its IndexedDB write is rolled back. */
+    const close = (tab, raw) => {
+      const withStore = tab._withStore;
+      tab._withStore = () => new Promise(() => {});
+      tab.saveSession('proj1', { transcription: { raw } }, true);
+      tab._withStore = withStore;
+    };
+    const copies = () => Object.keys(mockLocalStorage.store).filter(key => key.includes('unsaved'));
+
+    it('should drop the copy when another tab has saved since', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      await storage.saveSession('proj1', { transcription: { raw: 'old' } });
+      vi.advanceTimersByTime(1000);
+      const otherTab = new StorageService();
+      await otherTab.saveSession('proj1', { transcription: { raw: 'other tab' } });
+      otherTab._db.close();
+      vi.advanceTimersByTime(1000);
+      close(storage, 'stale');
+      vi.useRealTimers();
+
+      expect((await storage.loadSession('proj1')).transcription.raw).toBe('other tab');
+      expect(copies()).toEqual([]);
+    });
+
+    it.each([['with', { savedAt: '2026-11-01T10:00:00.000Z' }], ['without', {}]])(
+      'should restore typing in a session of the published version %s savedAt', async (_, saved) => {
+        await storage._withStore('sessions', 'readwrite', (store) =>
+          store.put({ projectId: 'proj1', transcription: { raw: 'old' }, ...saved }));
+        await storage.loadSession('proj1');
+        close(storage, 'typed');
+
+        expect((await storage.loadSession('proj1')).transcription.raw).toBe('typed');
+      });
+
+    /** Refuses writes, as with a full disk, and still reads. */
+    const refuseWrites = () => {
+      const withStore = storage._withStore;
+      storage._withStore = (name, mode, callback) =>
+        mode === 'readwrite' ? Promise.reject(new Error('full')) : withStore.call(storage, name, mode, callback);
+      return () => { storage._withStore = withStore; };
+    };
+
+    it('should restore the copy after several refused saves', async () => {
+      await storage.saveSession('proj1', { transcription: { raw: 'old' } });
+      const allowWrites = refuseWrites();
+      for (let i = 0; i < 6; i++) {
+        await expect(storage.saveSession('proj1', { transcription: { raw: `typed ${i}` } })).rejects.toThrow('full');
+      }
+      allowWrites();
+      close(storage, 'typed 6');
+
+      expect((await storage.loadSession('proj1')).transcription.raw).toBe('typed 6');
+    });
+
+    it('should open the project and keep the copy when taking it over fails', async () => {
+      await storage.saveSession('proj1', { transcription: { raw: 'old' } });
+      close(storage, 'typed');
+      const allowWrites = refuseWrites();
+
+      expect((await storage.loadSession('proj1')).transcription.raw).toBe('typed');
+      expect(copies()).toHaveLength(1);
+
+      allowWrites();
+      expect((await storage.loadSession('proj1')).transcription.raw).toBe('typed');
+      expect(copies()).toEqual([]);
+    });
+
+    it('should remove only copies without a project', () => {
+      close(storage, 'text of a deleted project');
+      storage.removeOrphanedCopies([{ id: 'proj1' }]);
+      expect(copies()).toHaveLength(1);
+      storage.removeOrphanedCopies([{ id: 'proj' }]);
+      expect(copies()).toEqual([]);
+    });
+
     it('should drop the copy together with the session', async () => {
       const withStore = storage._withStore;
       storage._withStore = () => new Promise(() => {});

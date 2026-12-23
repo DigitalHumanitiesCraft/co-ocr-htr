@@ -1326,3 +1326,11 @@ An evaluation of the published app reported four faults in and around the editor
 - Reaching a later step ticked every earlier one. The loop is older than the description step, so validation alone marked a missing description as done. The step now completes only with a description, as it already did when a document is loaded.
 
 The service worker cache is now `coocr-v10`.
+
+## Limits of the unsaved copy (2026-12-23)
+
+A review of the editor corrections found that the localStorage copy could replace newer text of another tab and that it outlived a project deleted elsewhere. The copy now names the stored session it continues by its `savedAt`. It is taken over only if that session is still stored, otherwise the stored session stays and the copy is removed. Copies without a project are removed at start. If the takeover cannot be written, the project opens with the copied text and the copy stays.
+
+Known limit: two tabs with the same project overwrite each other by auto-save, as before, and the last typing of a stale tab is dropped on reload without notice.
+
+Storing the second version as a project of its own was tried and rejected. It reported conflicts with a single tab, among others after refused auto-saves and in projects saved by the published version, created several projects while images were written slowly, and kept a project from opening when storage was full. The added machinery was out of proportion for this app.

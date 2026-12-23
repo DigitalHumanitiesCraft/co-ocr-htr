@@ -151,6 +151,7 @@ Used for synchronous settings and prompt fallbacks:
 | coocr:validationPrompt | Last custom validation prompt |
 | coocr:activeProjectId | Active project ID for startup restore |
 | coocr:lang | UI language preference (en/de), default: en |
+| coocr:unsaved:`projectId` | Session of a page closed with unsaved edits, plus `basedOn`, the `savedAt` values of the stored session it continues. Opening the project takes it over if the stored session is still one of these, and removes it. Copies without a project are removed at start |
 
 ### IndexedDB (v2)
 

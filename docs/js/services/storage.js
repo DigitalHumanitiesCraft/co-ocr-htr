@@ -30,6 +30,9 @@ class StorageService {
     this.prefix = STORAGE_PREFIX;
     this._db = null;
     this._dbPromise = null;
+    // Per project the `savedAt` of the stored session this tab last read or wrote (null for
+    // none), followed by those of its saves still running
+    this._savedStates = new Map();
   }
 
   // ============================================
@@ -334,15 +337,23 @@ class StorageService {
   async saveSession(projectId, data, unloading = false) {
     const key = this._unsavedKey(projectId);
     const record = { projectId, ...data, savedAt: new Date().toISOString() };
+    const states = () => this._savedStates.get(projectId) ?? [null];
+    this._savedStates.set(projectId, [...states(), record.savedAt]);
     if (unloading) {
       try {
-        localStorage.setItem(key, JSON.stringify(record));
+        localStorage.setItem(key, JSON.stringify({ ...record, basedOn: states() }));
       } catch {
         // Larger than the localStorage quota: only the IndexedDB write is left
       }
     }
     const copy = localStorage.getItem(key);
-    await this._withStore(IDB_STORES.SESSIONS, 'readwrite', (store) => store.put(record));
+    try {
+      await this._withStore(IDB_STORES.SESSIONS, 'readwrite', (store) => store.put(record));
+    } catch (error) {
+      this._savedStates.set(projectId, states().filter(state => state !== record.savedAt));
+      throw error;
+    }
+    this._savedStates.set(projectId, states().slice(states().indexOf(record.savedAt)));
     // A copy written while this save was running is newer and stays
     if (localStorage.getItem(key) === copy) localStorage.removeItem(key);
   }
@@ -357,13 +368,32 @@ class StorageService {
    * @returns {Promise<object|undefined>}
    */
   async loadSession(projectId) {
-    const unsaved = JSON.parse(localStorage.getItem(this._unsavedKey(projectId)));
-    if (unsaved) {
-      // If this write fails the copy stays, and the next load tries again
-      await this.saveSession(projectId, unsaved).catch(() => {});
-      return unsaved;
+    const stored = await this._withStore(IDB_STORES.SESSIONS, 'readonly', (store) => store.get(projectId));
+    const state = stored?.savedAt ?? null;
+    this._savedStates.set(projectId, [state]);
+
+    const copy = JSON.parse(localStorage.getItem(this._unsavedKey(projectId)));
+    if (!copy) return stored;
+    const { basedOn, ...unsaved } = copy;
+    if (!basedOn.includes(state)) {
+      // Another tab has saved since, and its session stays
+      localStorage.removeItem(this._unsavedKey(projectId));
+      return stored;
     }
-    return this._withStore(IDB_STORES.SESSIONS, 'readonly', (store) => store.get(projectId));
+    // If this write fails the copy stays, and the next load tries again
+    await this.saveSession(projectId, unsaved).catch(() => {});
+    return unsaved;
+  }
+
+  /**
+   * Remove copies of sessions whose project was deleted while another tab had it open.
+   * @param {Array<{id: string}>} projects - All stored projects
+   */
+  removeOrphanedCopies(projects) {
+    const kept = new Set(projects.map(project => this._unsavedKey(project.id)));
+    Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))
+      .filter(key => key.startsWith(this._unsavedKey('')) && !kept.has(key))
+      .forEach(key => localStorage.removeItem(key));
   }
 
   /**
@@ -372,6 +402,7 @@ class StorageService {
    */
   async clearSession(projectId) {
     localStorage.removeItem(this._unsavedKey(projectId));
+    this._savedStates.delete(projectId);
     try {
       await this._withStore(IDB_STORES.SESSIONS, 'readwrite', (store) => store.delete(projectId));
     } catch {

@@ -254,6 +254,7 @@ async function handleStartup() {
     let projects;
     try {
         projects = await storage.listProjects();
+        storage.removeOrphanedCopies(projects);
     } catch {
         projects = [];
     }
