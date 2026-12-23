@@ -134,8 +134,8 @@ class AppState extends EventTarget {
 
     // Auto-save timer
     this._autoSaveTimer = null;
-    // Short debounce: the pagehide flush writes IndexedDB asynchronously and
-    // often does not finish before unload, so a long delay lost fresh work.
+    // Short debounce: a crash skips the pagehide flush, so a long delay would
+    // lose fresh work.
     this._autoSaveDelay = 1500;
 
     // Don't auto-restore - let main.js handle the confirmation dialog
@@ -1231,9 +1231,9 @@ class AppState extends EventTarget {
     this._autoSaveTimer = setTimeout(() => this._runAutoSave(), this._autoSaveDelay);
   }
 
-  _runAutoSave() {
+  _runAutoSave(unloading = false) {
     this._autoSaveTimer = null;
-    return this._saveSession().catch(err => {
+    return this._saveSession(unloading).catch(err => {
       console.warn('[State] Auto-save failed:', err.message);
       this.showToast(t('toast.autoSaveFailed', { message: err.message }), 'error', 6000);
     });
@@ -1241,15 +1241,15 @@ class AppState extends EventTarget {
 
   /**
    * Save immediately if an auto-save is pending. Called on pagehide, where the
-   * 30s timer would otherwise be dropped together with the unsaved edits.
+   * timer would otherwise be dropped together with the unsaved edits.
    */
   flushAutoSave() {
     if (!this._autoSaveTimer) return null;
     clearTimeout(this._autoSaveTimer);
-    return this._runAutoSave();
+    return this._runAutoSave(true);
   }
 
-  async _saveSession() {
+  async _saveSession(unloading = false) {
     const projectId = this.data.project.id;
     if (!projectId) return;
 
@@ -1279,7 +1279,7 @@ class AppState extends EventTarget {
         pageTranscriptions: this.data.pageTranscriptions,
         batchTranscriptions: this.data.batchTranscriptions,
         batchValidations: this.data.batchValidations
-      });
+      }, unloading);
 
       // Update project metadata
       const hasTranscription = this.data.transcription?.segments?.length > 0 ||

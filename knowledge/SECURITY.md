@@ -29,7 +29,7 @@ coOCR/HTR is a **purely client-side web application** without a backend. This ar
 |--------|--------|-----------|
 | Browser Memory | Used (default) | Immediate runtime usage without disk persistence |
 | IndexedDB (`apiKeys`) | Optional | Used only when user explicitly enables key persistence |
-| localStorage | Not used for API keys | Used only for non-sensitive settings and prompt fallbacks |
+| localStorage | Not used for API keys | Used only for non-sensitive settings, prompt fallbacks and, after a page closed with unsaved edits, a copy of the session data until the project is opened again |
 | sessionStorage | Not used | Similar risk profile, no benefit over current model |
 | Cookies | Not used | Would send keys to server |
 

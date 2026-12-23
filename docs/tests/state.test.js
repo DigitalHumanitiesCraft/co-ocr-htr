@@ -898,7 +898,7 @@ describe('AppState', () => {
       appState.data.project.id = 'proj-1';
       await appState.saveSessionNow();
 
-      expect(storage.saveSession).toHaveBeenCalledWith('proj-1', expect.any(Object));
+      expect(storage.saveSession).toHaveBeenCalledWith('proj-1', expect.any(Object), false);
     });
 
     it('should emit sessionSaved event', async () => {
@@ -1120,6 +1120,7 @@ describe('AppState', () => {
       await appState.flushAutoSave();
 
       expect(storage.saveSession).toHaveBeenCalledTimes(1);
+      expect(storage.saveSession).toHaveBeenCalledWith(expect.any(String), expect.any(Object), true);
       expect(appState._autoSaveTimer).toBeNull();
       expect(appState.flushAutoSave()).toBeNull();
     });

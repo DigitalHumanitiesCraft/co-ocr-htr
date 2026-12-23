@@ -233,6 +233,40 @@ describe('StorageService', () => {
       expect(loaded.document.filename).toBe('new.jpg');
     });
 
+    it('should restore the copy of a save that the unloading page rolled back', async () => {
+      await storage.saveSession('proj1', { transcription: { raw: 'old' } });
+      const withStore = storage._withStore;
+      storage._withStore = () => new Promise(() => {}); // the page is gone before the commit
+      storage.saveSession('proj1', { transcription: { raw: 'old, last words' } }, true);
+      storage._withStore = withStore;
+
+      expect((await storage.loadSession('proj1')).transcription.raw).toBe('old, last words');
+      // taken over into IndexedDB, so later saves are not shadowed by the copy
+      await storage.saveSession('proj1', { transcription: { raw: 'newer' } });
+      expect((await storage.loadSession('proj1')).transcription.raw).toBe('newer');
+    });
+
+    it('should keep a copy written while an earlier save was still running', async () => {
+      const earlier = storage.saveSession('proj1', { transcription: { raw: 'earlier' } });
+      const withStore = storage._withStore;
+      storage._withStore = () => new Promise(() => {});
+      storage.saveSession('proj1', { transcription: { raw: 'later' } }, true);
+      storage._withStore = withStore;
+      await earlier;
+
+      expect((await storage.loadSession('proj1')).transcription.raw).toBe('later');
+    });
+
+    it('should drop the copy together with the session', async () => {
+      const withStore = storage._withStore;
+      storage._withStore = () => new Promise(() => {});
+      storage.saveSession('proj1', { transcription: { raw: 'x' } }, true);
+      storage._withStore = withStore;
+      await storage.clearSession('proj1');
+
+      expect(await storage.loadSession('proj1')).toBeUndefined();
+    });
+
     it('should reject a write whose transaction aborts after the request succeeded', async () => {
       // Simulates a commit failure such as QuotaExceededError, which surfaces as an abort
       const write = storage._withStore('sessions', 'readwrite', (store) => {

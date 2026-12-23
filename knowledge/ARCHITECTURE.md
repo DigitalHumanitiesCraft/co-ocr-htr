@@ -300,7 +300,7 @@ This creates bidirectional synchronization between all three panels.
 
 | Storage | Type | Content | Limit |
 |---------|------|---------|-------|
-| LocalStorage | Synchronous | Settings, prompt fallbacks, active project ID | ~5MB |
+| LocalStorage | Synchronous | Settings, prompt fallbacks, active project ID, copy of a session closed with unsaved edits | ~5MB |
 | IndexedDB | Asynchronous | Projects, sessions, images, optional API keys | Browser quota |
 
 ## Data Flows

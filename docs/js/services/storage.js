@@ -328,11 +328,27 @@ class StorageService {
    * Save session data for a project
    * @param {string} projectId
    * @param {object} data - Session data (without images)
+   * @param {boolean} unloading - The page is going away. Browsers may roll back an
+   *   IndexedDB write at that point, so a synchronous copy waits for loadSession().
    */
-  async saveSession(projectId, data) {
-    await this._withStore(IDB_STORES.SESSIONS, 'readwrite', (store) =>
-      store.put({ projectId, ...data, savedAt: new Date().toISOString() })
-    );
+  async saveSession(projectId, data, unloading = false) {
+    const key = this._unsavedKey(projectId);
+    const record = { projectId, ...data, savedAt: new Date().toISOString() };
+    if (unloading) {
+      try {
+        localStorage.setItem(key, JSON.stringify(record));
+      } catch {
+        // Larger than the localStorage quota: only the IndexedDB write is left
+      }
+    }
+    const copy = localStorage.getItem(key);
+    await this._withStore(IDB_STORES.SESSIONS, 'readwrite', (store) => store.put(record));
+    // A copy written while this save was running is newer and stays
+    if (localStorage.getItem(key) === copy) localStorage.removeItem(key);
+  }
+
+  _unsavedKey(projectId) {
+    return `${this.prefix}unsaved:${projectId}`;
   }
 
   /**
@@ -341,6 +357,12 @@ class StorageService {
    * @returns {Promise<object|undefined>}
    */
   async loadSession(projectId) {
+    const unsaved = JSON.parse(localStorage.getItem(this._unsavedKey(projectId)));
+    if (unsaved) {
+      // If this write fails the copy stays, and the next load tries again
+      await this.saveSession(projectId, unsaved).catch(() => {});
+      return unsaved;
+    }
     return this._withStore(IDB_STORES.SESSIONS, 'readonly', (store) => store.get(projectId));
   }
 
@@ -349,6 +371,7 @@ class StorageService {
    * @param {string} projectId
    */
   async clearSession(projectId) {
+    localStorage.removeItem(this._unsavedKey(projectId));
     try {
       await this._withStore(IDB_STORES.SESSIONS, 'readwrite', (store) => store.delete(projectId));
     } catch {
