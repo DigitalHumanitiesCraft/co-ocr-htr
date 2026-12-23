@@ -173,8 +173,8 @@
 
 .line-number {
   padding-right: var(--space-2);
-  height: 1.8em;
-  transition: all var(--transition-fast);
+  height: 1.8em; /* editor.js sets the height of wrapped lines, which must not animate */
+  transition: background var(--transition-fast), color var(--transition-fast);
 }
 
 /* Selected line number - highlighted when clicking validation issues */

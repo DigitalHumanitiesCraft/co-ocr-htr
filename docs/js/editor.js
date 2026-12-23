@@ -224,6 +224,12 @@ function renderEditor(transcription, { preserveHistory = false } = {}) {
         // Initialize line numbers
         updateLineNumbers();
 
+        // Another width or a font arriving late wraps the lines anew
+        if (typeof ResizeObserver === 'function') {
+            new ResizeObserver(alignLineNumbers).observe(textarea);
+        }
+        document.fonts?.ready.then(alignLineNumbers);
+
         // Sync scroll between textarea and line numbers
         textarea.addEventListener('scroll', () => {
             if (lineNumbers) {
@@ -690,6 +696,39 @@ function updateLineNumbers() {
     }
 
     lineNumbers.innerHTML = html;
+    alignLineNumbers();
+}
+
+/**
+ * Give each number the height of its line, which may wrap over several rows.
+ * A textarea does not expose its rows, so a hidden copy with the same text
+ * metrics is measured.
+ */
+function alignLineNumbers() {
+    if (!lineNumbers?.isConnected || !textarea?.clientWidth) return;
+
+    const style = getComputedStyle(textarea);
+    const copy = document.createElement('div');
+    copy.dir = textarea.dir;
+    for (const property of ['font', 'letterSpacing', 'wordSpacing', 'tabSize', 'whiteSpace', 'overflowWrap', 'wordBreak', 'padding']) {
+        copy.style[property] = style[property];
+    }
+    Object.assign(copy.style, {
+        position: 'absolute', visibility: 'hidden', boxSizing: 'border-box', width: `${textarea.clientWidth}px`
+    });
+    for (const line of textarea.value.split('\n')) {
+        const row = document.createElement('div');
+        row.textContent = line || '\u200b'; // an empty line keeps one row
+        copy.append(row);
+    }
+    textarea.parentElement.append(copy);
+    const heights = Array.from(copy.children, row => row.getBoundingClientRect().height);
+    copy.remove();
+
+    Array.from(lineNumbers.children).forEach((number, i) => {
+        number.style.height = `${heights[i]}px`;
+    });
+    lineNumbers.scrollTop = textarea.scrollTop;
 }
 
 // ============ Selection Highlighting ============
@@ -746,11 +785,10 @@ function scrollToLine(lineNumber) {
     textarea.focus();
     textarea.setSelectionRange(charPos, charPos);
 
-    // Calculate approximate scroll position
-    // Use line height estimation (each line is about 1.6em = ~24px at 15px font)
-    const lineHeight = 24;
-    const targetScroll = (lineNumber - 1) * lineHeight - textarea.clientHeight / 2 + lineHeight;
-    textarea.scrollTop = Math.max(0, targetScroll);
+    // The number stands beside its line, so its position gives the line's position
+    const number = lineNumbers.children[lineNumber - 1];
+    const middle = number.offsetTop - lineNumbers.offsetTop + number.offsetHeight / 2;
+    textarea.scrollTop = Math.max(0, middle - textarea.clientHeight / 2);
 }
 
 // ============ Text Normalization ============
