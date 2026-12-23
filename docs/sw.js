@@ -4,7 +4,7 @@
  */
 
 // Bumping the version makes browsers install this worker and drop the old cache.
-const CACHE_VERSION = 'coocr-v9';
+const CACHE_VERSION = 'coocr-v10';
 
 // Static assets to cache on install
 const STATIC_ASSETS = [

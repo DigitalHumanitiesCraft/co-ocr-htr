@@ -1315,3 +1315,14 @@ Flattening the references had discarded nested group boundaries. The [PAGE expor
 ## Region choices in the export dialog (2026-12-21)
 
 The [PAGE export dialog](DESIGN-SYSTEM.md#operator-feedback) now offers the same assignment as the local tool. Readers wanted to know which region the default refers to and what the identifier means. The dialog explains the preceding-line rule and shows the XML identifier and the opening words of the selected block. The browser test checks keyboard input, persistence in IndexedDB, switching formats and a failed save.
+
+## Editor: lost typing, line numbers, language and the description step (2026-12-23)
+
+An evaluation of the published app reported four faults in and around the editor. Each has a case in `docs/tests/e2e/editor.spec.js` that failed before the correction.
+
+- Text typed shortly before a reload was lost although `pagehide` flushes the auto-save. Browsers roll back an IndexedDB write of an unloading page. The flush now also leaves a synchronous copy in localStorage, which `StorageService.loadSession()` takes over into IndexedDB and removes. An explicit `commit()` was tried first and rejected, because WebKit still lost the text and a bare test page in Chromium lost some of the writes. A session larger than the localStorage quota has no copy and can still lose the last keystrokes.
+- Line numbers had a fixed height while long lines wrap. The editor now measures each line in a hidden copy with the text metrics of the textarea, also after a change of width or a late font. Scrolling to a line uses the position of its number instead of an assumed line height.
+- The empty editor and its toolbar kept the previous language after a switch, because their markup lacked the `data-i18n` attributes that `translateDOM()` reads.
+- Reaching a later step ticked every earlier one. The loop is older than the description step, so validation alone marked a missing description as done. The step now completes only with a description, as it already did when a document is loaded.
+
+The service worker cache is now `coocr-v10`.
