@@ -46,4 +46,4 @@ The [project documentation](knowledge/INDEX.md) covers the method and implementa
 
 ## License and sample material
 
-Digital Humanities Craft distributes its work under [CC BY 4.0](LICENSE). [Third-party libraries and fonts](docs/vendor/VERSIONS.txt) retain their own licenses. The public demo uses a [synthetic example](docs/samples/index.json). The project maintainer confirms CC BY for the [historical demo files](data/historical-samples.json). The catalogue records their sources. External collections linked via IIIF have their own terms.
+Digital Humanities Craft distributes its work under [CC BY 4.0](LICENSE). [Third-party libraries and fonts](docs/vendor/VERSIONS.txt) retain their own licenses. The public demo uses a [synthetic example](docs/samples/index.json). The project license does not cover the historical material in `data/`. A [table per folder](data/README.md#rights-and-sources) states its documented source and rights. The project maintainer confirms CC BY for the [historical demo files](data/historical-samples.json). The catalogue records their sources. External collections linked via IIIF have their own terms.
