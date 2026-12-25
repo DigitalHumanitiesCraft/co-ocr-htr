@@ -262,7 +262,7 @@ dialog[open] {
   border-radius: var(--radius-sm);
 }
 
-.session-value.status-success {
+.session-value.has-transcription {
   color: var(--confident-text);
 }
 
@@ -341,7 +341,7 @@ dialog[open] {
   color: var(--text-secondary);
 }
 
-.project-card-meta .status-success {
+.project-card-meta .has-transcription {
   color: var(--confident-text);
 }
 

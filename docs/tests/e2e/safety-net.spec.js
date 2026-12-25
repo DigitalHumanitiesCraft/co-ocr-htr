@@ -41,7 +41,9 @@ test('a first visit supports correction and download without a provider', async 
     expect(await readFile(await file.path(), 'utf8')).toContain('SEED LEDGER');
     expect(external).toEqual([]);
     await page.reload();
-    await expect(page.locator('.session-info .status-success')).toBeVisible();
+    const status = page.locator('.session-info .has-transcription');
+    await expect(status).toBeVisible();
+    await expect(status).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(page.locator('.session-info')).toContainText('ledger.png');
 });
 

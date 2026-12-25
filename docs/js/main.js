@@ -378,7 +378,7 @@ async function checkForProjects() {
                     </div>
                     <div class="session-info-row">
                         <span class="session-label">${t('dynamic.statusLabel')}</span>
-                        <span class="session-value ${activeProject.hasTranscription ? 'status-success' : 'status-neutral'}">
+                        <span class="session-value ${activeProject.hasTranscription ? 'has-transcription' : 'status-neutral'}">
                             ${activeProject.hasTranscription ? t('dynamic.withTranscription') : t('dynamic.withoutTranscription')}
                         </span>
                     </div>
@@ -494,7 +494,7 @@ async function showProjectListDialog(projects) {
                         ${p.filename ? `<span>${escapeHtml(p.filename)}</span>` : ''}
                         <span>${t('dynamic.pagesCount', { count: pc })}</span>
                         <span>${time}</span>
-                        <span class="${p.hasTranscription ? 'status-success' : 'status-neutral'}">${p.hasTranscription ? t('dynamic.transcribed') : t('dynamic.withoutTranscription')}</span>
+                        <span class="${p.hasTranscription ? 'has-transcription' : 'status-neutral'}">${p.hasTranscription ? t('dynamic.transcribed') : t('dynamic.withoutTranscription')}</span>
                     </div>
                 </div>
             `;
