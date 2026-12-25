@@ -13,6 +13,7 @@ import { appState } from '../state.js';
 import { t } from './i18n.js';
 import { readPage, reconcileLines } from '../pageData.js';
 import { APP_VERSION, URL_REVOKE_DELAY } from '../utils/constants.js';
+import { normalizeMarkers } from '../utils/textFormatting.js';
 
 // Characters XML 1.0 forbids outright. LLM output can contain them, and a single
 // one makes the whole PAGE-XML or TEI file unparseable.
@@ -519,7 +520,8 @@ class ExportService {
 
         if (segments.length > 0) {
             segments.forEach((segment, index) => {
-                let text = this.escapeXml(segment.text || '');
+                // The German help recommends [unleserlich], so variants become canonical first
+                let text = this.escapeXml(normalizeMarkers(segment.text));
 
                 // Convert coOCR/HTR markers to TEI elements
                 // [word]? or [?word] -> <unclear>word</unclear>

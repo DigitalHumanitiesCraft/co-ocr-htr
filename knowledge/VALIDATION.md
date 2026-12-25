@@ -17,7 +17,7 @@ A rule can identify a passage worth checking, count text or signal a technical d
 | Category | Rule ID | What the rule counts | Type on a match |
 |---|---|---|---|
 | Markers | `uncertain_marker` | Occurrences of `[?]` | warning |
-| Markers | `illegible_marker` | Occurrences of `[illegible]` or `[...]`, ignoring case | warning |
+| Markers | `illegible_marker` | Occurrences of `[illegible]`, `[unleserlich]` or `[...]`, ignoring case | warning |
 | Markers | `abbreviations` | Forms such as `admi[nistrateurs]` matched by the word-character pattern | info |
 | Statistics | `line_count` | Lines containing at least one non-whitespace character | info |
 | Statistics | `char_count` | JavaScript string length in UTF-16 code units, including spaces and line breaks | info |

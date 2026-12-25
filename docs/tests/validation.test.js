@@ -96,6 +96,12 @@ describe('ValidationEngine', () => {
       expect(ruleIds).not.toContain('special_chars');
     });
 
+    it('should find the illegible marker of the German help', () => {
+      const results = engine.validateRules('Text mit [unleserlich] Stelle', [], { markers: true, stats: false, artifacts: false });
+
+      expect(results.find(r => r.id === 'illegible_marker').matchCount).toBe(1);
+    });
+
     it('should filter by stats category', () => {
       const text = 'Test text\nLine two';
       const results = engine.validateRules(text, [], { markers: false, stats: true, artifacts: false });

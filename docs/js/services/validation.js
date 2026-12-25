@@ -74,7 +74,7 @@ const VALIDATION_RULES = [
         name: 'Illegible Places',
         category: 'markers',
         description: 'Places marked as [illegible] or [...]',
-        regex: /\[(illegible|\.\.\.)\]/gi,
+        regex: /\[(illegible|unleserlich|\.\.\.)\]/gi,
         type: 'warning',
         messagePass: (count) => tr('validationRules.illegible_marker.pass', `${count} illegible place(s)`, { count }),
         messageFail: () => tr('validationRules.illegible_marker.fail', 'No illegible places')

@@ -523,6 +523,15 @@ describe('ExportService', () => {
       expect(result.content).not.toContain('[illegible]');
     });
 
+    it('should convert the marker of the German help to a gap element', () => {
+      mockState.transcription.segments = [{ text: 'Text mit [unleserlich] Stelle' }];
+
+      const result = service.export('tei');
+
+      expect(result.content).toContain('<gap reason="illegible"/>');
+      expect(result.content).not.toContain('unleserlich');
+    });
+
     it('should convert [...] marker to gap element', () => {
       mockState.transcription.segments = [
         { text: 'Text with [...] missing' }
