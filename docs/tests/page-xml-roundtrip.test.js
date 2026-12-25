@@ -50,6 +50,31 @@ it('preserves distinct geometry for repeated readings', () => {
   expect(result.segments).toEqual(original.segments.map((line, i) => ({ ...line, text: corrected[i] })));
 });
 
+it('exports a confidence to JSON only where the source gives a score', () => {
+  const service = new ExportService();
+  const scored = SOURCE_XML.replace('<TextEquiv><Unicode>aus Baltimore', '<TextEquiv conf="0"><Unicode>aus Baltimore');
+  appState.setDocument(new File([], 'brief.jpg', { type: 'image/jpeg' }), '');
+  expect(importPageXML(scored)).toBe(true);
+  const state = appState.getState();
+  expect(state.transcription.segments.map(line => line.confidence)).toEqual(['likely', 'likely', 'uncertain']);
+
+  const lines = JSON.parse(service.exportJson(state, false, false)).transcription.segments;
+  expect(lines.map(line => line.confidence)).toEqual([undefined, undefined, 'uncertain']);
+  expect(lines.map(line => line.conf)).toEqual([null, null, 0]);
+
+  const reimported = new PageXMLParser().parse(service.exportPageXml(state));
+  expect(reimported.segments).toEqual(state.transcription.segments);
+});
+
+it('describes imported text in TEI without claiming to have generated it', () => {
+  appState.setDocument(new File([], 'brief.jpg', { type: 'image/jpeg' }), '');
+  expect(importPageXML(SOURCE_XML)).toBe(true);
+  const tei = new ExportService().exportTei(appState.getState(), true);
+  expect(tei).toContain('<p>Transcription exported from coOCR/HTR Workbench</p>');
+  expect(tei).toContain('Recorded text source: page-xml (import)');
+  expect(tei).not.toMatch(/generated|created/);
+});
+
 it('keeps blank lines and uses word text before glyphs without borrowing word geometry', () => {
   const source = SOURCE_XML
     .replace('<TextEquiv><Unicode>Lieber Freund</Unicode></TextEquiv>', '')
