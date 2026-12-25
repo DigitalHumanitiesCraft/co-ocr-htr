@@ -8,8 +8,6 @@ vi.mock('../js/services/storage.js', () => ({
     deleteApiKey: vi.fn().mockResolvedValue(undefined),
     deleteAllApiKeys: vi.fn().mockResolvedValue(undefined),
     loadAllApiKeys: vi.fn().mockResolvedValue({}),
-    loadValidationProviderConfig: vi.fn().mockResolvedValue(null),
-    loadApiKey: vi.fn().mockResolvedValue(null)
   }
 }));
 
@@ -20,6 +18,7 @@ vi.mock('../js/services/llm.js', () => ({
       openai: { apiKey: null },
       anthropic: { apiKey: null },
       mistral: { apiKey: null },
+      'azure-mistral': { apiKey: null, endpoint: '' },
       ollama: { apiKey: null }
     },
     activeProvider: 'gemini',
@@ -32,10 +31,7 @@ vi.mock('../js/services/llm.js', () => ({
     setValidationProvider: vi.fn(),
     setValidationApiKey: vi.fn(),
     clearValidationProvider: vi.fn(),
-    getValidationProvider: vi.fn(() => null),
-    isOcrOnlyModel: vi.fn(() => true),
     getCurrentModel: vi.fn(() => 'mistral-ocr-latest'),
-    hasValidationProviderConfigured: vi.fn(() => false)
   }
 }));
 
@@ -53,6 +49,8 @@ vi.mock('../js/viewer.js', () => ({
   loadIIIFManifest: vi.fn()
 }));
 
+import { DEFAULT_OLLAMA_ENDPOINT } from '../js/utils/constants.js';
+import { appState } from '../js/state.js';
 import { storage } from '../js/services/storage.js';
 import { llmService } from '../js/services/llm.js';
 
@@ -67,6 +65,8 @@ function setupDom() {
       <option value="gpt-5.2">OpenAI</option>
       <option value="mistral-ocr-latest" selected>Mistral OCR</option>
     </select>
+    <input id="azureEndpoint" />
+    <span id="testConnectionStatus" hidden></span>
     <input id="llmModelCustom" type="text" />
     <div class="input-with-toggle">
       <input id="llmApiKey" type="password" value="" />
@@ -93,7 +93,7 @@ function setupDom() {
   `;
 }
 
-describe('Dialog validation key persistence regressions', () => {
+describe('Dialog interactions and stored settings', () => {
   beforeAll(async () => {
     // Provide required dialogs before module auto-init runs.
     document.body.innerHTML = `
@@ -108,16 +108,18 @@ describe('Dialog validation key persistence regressions', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(storage.loadSettings).mockReset().mockReturnValue({});
     setupDom();
     dialogManager.dialogs.apiKey = document.getElementById('apiKeyDialog');
     dialogManager.dialogs.settings = document.getElementById('settingsDialog');
     llmService.providers.gemini.apiKey = null;
-    dialogManager.persistedKeys.clear();
+    llmService.providers['azure-mistral'].apiKey = null;
+    llmService.providers['azure-mistral'].endpoint = '';
+    dialogManager.models.persistedKeys.clear();
 
     // Avoid unrelated DOM side effects in this focused unit test.
     dialogManager.showToast = vi.fn();
     dialogManager.closeDialog = vi.fn();
-    dialogManager.updateModelIndicatorWithValidation = vi.fn();
   });
 
   function field(id) {
@@ -162,13 +164,13 @@ describe('Dialog validation key persistence regressions', () => {
         label: { en: ['Seed ledger'] }, items: [{}]
       })));
     try {
-      const first = dialogManager.previewIIIFManifest();
+      const first = dialogManager.iiif.load(true);
       expect(document.getElementById('iiifLoading').hidden).toBe(false);
       await first;
       expect(document.getElementById('iiifError').hidden).toBe(false);
       expect(document.getElementById('iiifErrorMessage').textContent).toContain('404');
       expect(field('iiifLoadManifest').disabled).toBe(false);
-      await dialogManager.previewIIIFManifest();
+      await dialogManager.iiif.load(true);
       expect(document.getElementById('iiifError').hidden).toBe(true);
       expect(document.getElementById('iiifLoading').hidden).toBe(true);
       expect(document.getElementById('iiifPreview').hidden).toBe(false);
@@ -180,7 +182,7 @@ describe('Dialog validation key persistence regressions', () => {
 
   it('never sends a key to another provider when switching transcription or validation', async () => {
     llmService.providers.gemini.apiKey = 'stored-key';
-    dialogManager.bindApiKeyDialogEvents();
+    dialogManager.models.bind(dialogManager.dialogs.apiKey);
     change('llmModel', 'gemini-3-flash-preview');
     expect(field('llmApiKey').value).toBe('stored-key');
     change('llmModel', 'gpt-5.2');
@@ -195,7 +197,7 @@ describe('Dialog validation key persistence regressions', () => {
     expect(field('validationApiKey').value).toBe('stored-key');
     change('validationModel', 'gpt-5.2');
     expect(field('validationApiKey').value).toBe('');
-    await dialogManager.saveApiKeysWithValidation();
+    await dialogManager.models.saveApiKeysWithValidation();
     expect(llmService.setValidationApiKey).not.toHaveBeenCalled();
     expect(storage.saveSettings).toHaveBeenCalledWith(expect.objectContaining({
       validationExplicit: true, validationProvider: 'openai', validationModel: 'gpt-5.2'
@@ -206,8 +208,8 @@ describe('Dialog validation key persistence regressions', () => {
     const models = field('llmModel');
     if (!(models instanceof HTMLSelectElement)) throw new Error('Expected model selector');
     models.value = 'ollama:deepseek-ocr';
-    dialogManager.populateOllamaModels([]);
-    dialogManager.populateOllamaModels(['deepseek-ocr', 'llava']);
+    dialogManager.models.populateOllamaModels([]);
+    dialogManager.models.populateOllamaModels(['deepseek-ocr', 'llava']);
     expect(models.value).toBe('ollama:deepseek-ocr');
     expect(Array.from(models.options, opt => opt.value)).toEqual([
       'ollama:deepseek-ocr', 'ollama:llava', 'gemini-3-flash-preview', 'gpt-5.2', 'mistral-ocr-latest'
@@ -221,11 +223,10 @@ describe('Dialog validation key persistence regressions', () => {
     await dialogManager.loadSavedApiKeys();
     expect(llmService.setValidationProvider).not.toHaveBeenCalled();
     expect(field('validationModel').value).toBe('');
-    dialogManager.restoreValidationSelection({ ...settings, validationExplicit: true });
+    dialogManager.models.restoreValidationSelection({ ...settings, validationExplicit: true });
     expect(llmService.setValidationProvider).toHaveBeenCalledWith('gemini', settings.validationModel);
     change('validationModel', '');
-    vi.mocked(storage.loadSettings).mockReturnValueOnce(settings);
-    await dialogManager.saveApiKeysWithValidation();
+    await dialogManager.models.saveApiKeysWithValidation();
     expect(storage.saveSettings).toHaveBeenCalledWith(expect.objectContaining({
       validationExplicit: false, validationProvider: null, validationModel: null
     }));
@@ -255,7 +256,7 @@ describe('Dialog validation key persistence regressions', () => {
   });
 
   it('deletes persisted validation key when persist is unchecked even if input is empty', async () => {
-    await dialogManager.saveApiKeysWithValidation();
+    await dialogManager.models.saveApiKeysWithValidation();
 
     expect(llmService.setValidationProvider).toHaveBeenCalledWith('gemini', 'gemini-3-flash-preview');
     expect(llmService.setValidationApiKey).not.toHaveBeenCalled();
@@ -263,9 +264,155 @@ describe('Dialog validation key persistence regressions', () => {
   });
 
   it('deletes the persisted transcription key when persist is unchecked', async () => {
-    await dialogManager.saveApiKeysWithValidation();
+    await dialogManager.models.saveApiKeysWithValidation();
 
     expect(storage.deleteApiKey).toHaveBeenCalledWith('mistral', false);
     expect(storage.saveApiKey).not.toHaveBeenCalled();
+  });
+
+  it('restores legacy models, both endpoints and the selected local model during startup', async () => {
+    const settings = {
+      activeProvider: 'ollama', activeModel: 'ollama:deepseek-ocr',
+      geminiModel: 'gemini-3-pro-preview', ollamaModel: 'llava',
+      ollamaEndpoint: 'http://localhost:9000', azureEndpoint: 'https://example.org/ocr'
+    };
+    vi.mocked(storage.loadSettings).mockReturnValueOnce(settings);
+    await dialogManager.loadSavedApiKeys();
+    expect(llmService.setEndpoint).toHaveBeenCalledWith('ollama', settings.ollamaEndpoint);
+    expect(llmService.setEndpoint).toHaveBeenCalledWith('azure-mistral', settings.azureEndpoint);
+    expect(field('ollamaEndpoint').value).toBe(settings.ollamaEndpoint);
+    expect(field('azureEndpoint').value).toBe(settings.azureEndpoint);
+    expect(llmService.setModel).toHaveBeenCalledWith('gemini', settings.geminiModel);
+    expect(llmService.setModel).toHaveBeenCalledWith('ollama', settings.ollamaModel);
+    expect(llmService.setProvider).toHaveBeenCalledWith('ollama');
+    expect(llmService.setModel).toHaveBeenLastCalledWith('deepseek-ocr');
+  });
+
+  it('submits the same options for ZIP and single-page exports and ignores a hidden scope', () => {
+    const dialog = document.createElement('dialog');
+    dialog.innerHTML = [
+      '<input type="radio" name="exportFormat" value="json" checked>',
+      '<input type="checkbox" id="exportIncludeValidation">',
+      '<input type="checkbox" id="exportIncludeMetadata" checked>',
+      '<div class="export-scope-btns"><button class="btn active" data-scope="all"></button></div>',
+      '<button id="downloadExport"></button>'
+    ].join('');
+    document.body.append(dialog);
+    dialogManager.exportDialog.bind(dialog);
+    const requested = vi.fn();
+    document.addEventListener('exportRequested', requested);
+    try {
+      vi.mocked(appState.isMultiPage).mockReturnValueOnce(true);
+      field('downloadExport').click();
+      field('downloadExport').click();
+      const options = { format: 'json', includeValidation: false, includeMetadata: true };
+      expect(requested.mock.calls.map(([event]) => event.detail)).toEqual([
+        { ...options, scope: 'all' }, { ...options, scope: 'current' }
+      ]);
+    } finally {
+      document.removeEventListener('exportRequested', requested);
+    }
+  });
+
+  it('clears a cloud review choice when a local model can review its own transcription', () => {
+    field('llmModel').append(new Option('LLaVA', 'ollama:llava'));
+    dialogManager.models.bind(dialogManager.dialogs.apiKey);
+    change('llmModel', 'ollama:deepseek-ocr');
+    change('validationModel', 'gpt-5.2');
+    expect(field('saveApiKeys').disabled).toBe(true);
+    change('llmModel', 'ollama:llava');
+    expect(field('validationModel').value).toBe('');
+    expect(field('saveApiKeys').disabled).toBe(false);
+  });
+
+  it('captures both key slots before a later model selection can change them', async () => {
+    field('llmApiKey').value = 'main';
+    field('validationApiKey').value = 'review';
+    field('apiKeyPersist').click();
+    field('validationApiKeyPersist').click();
+    const saving = dialogManager.models.saveApiKeysWithValidation();
+    change('validationModel', 'gpt-5.2');
+    field('validationApiKey').value = 'another provider';
+    await saving;
+    expect(storage.saveApiKey).toHaveBeenCalledWith('mistral', 'main', false);
+    expect(storage.saveApiKey).toHaveBeenCalledWith('gemini', 'review', true);
+    expect(storage.saveApiKey).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps configuration open on failed removal of a stored review key', async () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementationOnce(() => {});
+    vi.mocked(storage.deleteApiKey).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('blocked'));
+    await dialogManager.models.saveApiKeysWithValidation();
+    expect(warning).toHaveBeenCalledOnce();
+    warning.mockRestore();
+    expect(storage.saveSettings).not.toHaveBeenCalled();
+    expect(dialogManager.closeDialog).not.toHaveBeenCalled();
+    expect(document.getElementById('testConnectionStatus').hidden).toBe(false);
+  });
+
+  it('clears the active Azure endpoint and resets an empty Ollama endpoint to the local default', async () => {
+    const azure = 'azure-mistral:mistral-ocr-latest';
+    field('llmModel').append(new Option('Azure', azure));
+    dialogManager.models.bind(dialogManager.dialogs.apiKey);
+    change('llmModel', azure);
+    field('azureEndpoint').value = '   ';
+    await dialogManager.models.saveApiKeysWithValidation();
+    expect(llmService.setEndpoint).toHaveBeenCalledWith('azure-mistral', '');
+    expect(storage.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ azureEndpoint: '' }));
+    change('llmModel', 'ollama:deepseek-ocr');
+    field('ollamaEndpoint').value = '';
+    await dialogManager.models.saveApiKeysWithValidation();
+    expect(llmService.setEndpoint).toHaveBeenCalledWith('ollama', DEFAULT_OLLAMA_ENDPOINT);
+    expect(storage.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ ollamaEndpoint: DEFAULT_OLLAMA_ENDPOINT }));
+  });
+
+  it('does not install new keys or endpoint after a settings write fails', async () => {
+    const azure = 'azure-mistral:mistral-ocr-latest';
+    field('llmModel').append(new Option('Azure', azure));
+    dialogManager.models.bind(dialogManager.dialogs.apiKey);
+    change('llmModel', azure);
+    change('validationModel', 'gpt-5.2');
+    field('llmApiKey').value = 'new key';
+    field('apiKeyPersist').click();
+    field('validationApiKey').value = 'new review key';
+    field('azureEndpoint').value = 'https://example.org/new';
+    vi.mocked(storage.saveSettings).mockImplementationOnce(() => { throw new Error('blocked'); });
+    const warning = vi.spyOn(console, 'warn').mockImplementationOnce(() => {});
+    await dialogManager.models.saveApiKeysWithValidation();
+    warning.mockRestore();
+    expect(storage.deleteApiKey).toHaveBeenCalledWith('azure-mistral', false);
+    expect(storage.saveApiKey).not.toHaveBeenCalled();
+    expect(llmService.setApiKey).not.toHaveBeenCalled();
+    expect(llmService.setValidationApiKey).not.toHaveBeenCalled();
+    expect(llmService.setEndpoint).not.toHaveBeenCalled();
+    expect(dialogManager.closeDialog).not.toHaveBeenCalled();
+  });
+
+  it('requires a new key at a different Azure endpoint and persists it after the URL', async () => {
+    const azure = 'azure-mistral:mistral-ocr-latest';
+    const previous = 'https://example.org/previous';
+    llmService.providers['azure-mistral'].apiKey = 'previous key';
+    llmService.providers['azure-mistral'].endpoint = previous;
+    vi.mocked(storage.loadSettings).mockReturnValueOnce({ azureEndpoint: previous });
+    field('llmModel').append(new Option('Azure', azure));
+    field('azureEndpoint').value = previous;
+    dialogManager.models.bind(dialogManager.dialogs.apiKey);
+    change('llmModel', azure);
+    expect(field('llmApiKey').value).toBe('previous key');
+    field('azureEndpoint').value = 'https://example.org/new';
+    field('azureEndpoint').dispatchEvent(new Event('input'));
+    expect(field('llmApiKey').value).toBe('');
+    change('llmModel', 'mistral-ocr-latest');
+    change('llmModel', azure);
+    expect(field('llmApiKey').value).toBe('');
+    field('llmApiKey').value = 'new key';
+    field('apiKeyPersist').click();
+    await dialogManager.models.saveApiKeysWithValidation();
+    expect(storage.deleteApiKey).toHaveBeenCalledWith('azure-mistral', false);
+    expect(storage.saveApiKey).toHaveBeenCalledWith('azure-mistral', 'new key', false);
+    const saved = vi.mocked(storage.saveSettings).mock.invocationCallOrder[0];
+    expect(vi.mocked(storage.deleteApiKey).mock.invocationCallOrder[0]).toBeLessThan(saved);
+    expect(vi.mocked(storage.saveApiKey).mock.invocationCallOrder[0]).toBeGreaterThan(saved);
+    expect(llmService.setApiKey).toHaveBeenCalledWith('azure-mistral', 'new key');
   });
 });

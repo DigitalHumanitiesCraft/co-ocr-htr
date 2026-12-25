@@ -472,7 +472,7 @@ class ValidationPanel {
         // Thinking panel support (declared outside try for catch access)
         const review = llmService.getValidationProvider();
         const provider = review?.provider || llmService.activeProvider;
-        const supportsThinking = FEATURE_FLAGS.thinkingPanel && llmService._supportsThinking(provider);
+        const supportsThinking = FEATURE_FLAGS.thinkingPanel && llmService.supportsThinking(provider);
 
         try {
             // Get options from dialog checkboxes

@@ -276,7 +276,7 @@
       "assignId": "XML ID “{id}”",
       "assignAuto": "Automatic ({region})",
       "assignError": "Could not save this assignment. Check the page and your local storage.",
-      "includeMetadata": "Include metadata (timestamp, provider, model)",
+      "includeMetadata": "Include metadata (timestamp, provider, model, custom prompts)",
       "scope": "Scope",
       "currentPage": "Current Page",
       "allPagesZip": "All Pages (ZIP)",

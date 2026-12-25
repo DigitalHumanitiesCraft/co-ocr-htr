@@ -242,3 +242,19 @@ test('validation alone does not tick the description step', async ({ page }) => 
     await setResults();
     await expect(describe).toHaveClass(/completed/);
 });
+
+test('renaming the active project updates the header and the saved project', async ({ page }) => {
+    await openApp(page);
+    await loadSample(page);
+    await page.locator('#headerDocInfo').click();
+    await page.locator('.project-rename-btn').click();
+    const name = 'Ledger <corrected>';
+    await page.locator('.prompt-input').fill(name);
+    await page.locator('.confirm-dialog [data-action="confirm"]').click();
+    await expect(page.locator('.project-card-name')).toHaveText(name);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#headerFilename')).toHaveText(name);
+    await page.reload();
+    await page.locator('[data-action="confirm"]').click();
+    await expect(page.locator('#headerFilename')).toHaveText(name);
+});

@@ -121,20 +121,3 @@ function showUpdateNotification() {
         10000
     );
 }
-
-/**
- * Check if app is running as installed PWA
- * @returns {boolean}
- */
-export function isInstalledPWA() {
-    return window.matchMedia('(display-mode: standalone)').matches ||
-           ('standalone' in navigator && navigator.standalone === true);
-}
-
-/**
- * Check if app can be installed
- * @returns {boolean}
- */
-export function canInstall() {
-    return 'BeforeInstallPromptEvent' in window;
-}

@@ -30,7 +30,7 @@ The field `transcription.raw` changes when the reader edits the text. The editor
 
 ## PAGE import and reconstruction
 
-The [PAGE parser](../docs/js/services/parsers/page-xml.js) expects a `PcGts` root and one direct `Page` child. The upload handler rejects malformed XML, duplicate text region IDs and pages without text lines before replacing the current reading. A mismatch between the loaded image name and the one in the XML produces a warning but still allows the import. Save earlier corrections first.
+The [PAGE parser](../docs/js/services/parsers/page-xml.js) expects a `PcGts` root and one direct `Page` child. The [import service](../docs/js/services/page-import.js) rejects malformed XML, duplicate text region IDs and pages without text lines before replacing the current reading. A mismatch between the loaded image name and the one in the XML produces a warning but still allows the import. Save earlier corrections first.
 
 The parser reads direct `TextLine/TextEquiv/Unicode` content. When that text is empty and words exist, it uses their readings, falling back to concatenated glyphs within a word. It joins available word readings with spaces. A line without words can retain an empty reading. Word and glyph geometry cannot substitute for line geometry.
 
@@ -50,7 +50,9 @@ For PAGE export the open document provides the image name and the loaded image o
 
 With equal line counts, [alignment](../docs/js/utils/lineAlign.js) pairs lines by position. This preserves both source identities when a correction makes two adjacent readings identical. A deliberate reordering with the same line count also leaves geometry at the original positions. When counts differ, the algorithm anchors identical lines by a longest common subsequence and pairs equal-length gaps by position. New lines in unequal gaps receive no source geometry. Repeated readings can make the alignment ambiguous. Check IDs, polygons, baselines and blocks against the image. Export omits `Coords` on lines without a polygon, which can cause a receiving tool to reject the file.
 
-The parser takes `conf` from the line's `TextEquiv` and treats numeric values above one as percentages when deriving `confidence`. Values of at least 0.9 map to `certain`, those of at least 0.7 to `likely`, and lower values to `uncertain`. Missing or unparseable confidence defaults to `likely` for display. A numeric source value retained after editing describes the imported reading. It provides no estimate for the corrected text. The [Large Language Model (LLM) review categories](VALIDATION.md#review-results) describe a separate judgement.
+The parser takes `conf` from the line's `TextEquiv` and treats numeric values above one as percentages when deriving `confidence`. Values of at least 0.9 map to `certain`, those of at least 0.7 to `likely`, and lower values to `uncertain`. Missing or unparseable confidence defaults to `likely` for display. The [Large Language Model (LLM) review categories](VALIDATION.md#review-results) describe a separate judgement.
+
+When a line changes, [line reconciliation](../docs/js/pageData.js) removes `conf`, `confidence` and any parsed `fields` for that reading. The [PAGE exporter](../docs/js/services/export.js) writes `conf` only for a finite numeric value stored on the segment. It never derives a number from a category. Check older projects against the original XML because earlier versions could retain a score after a correction.
 
 ### Assigning an inserted line locally
 
@@ -94,14 +96,16 @@ The recovery copy records its possible predecessors in `basedOn`. A later stored
 | Format | Contents and limits |
 |---|---|
 | Plain text | Lines of the reading. Structured fields can produce tab-separated values. |
-| JSON | Current text, segments and columns. A description can include its prompt. Options control validation results and export metadata. This omits images and the complete project state. |
+| JSON | Current text, segments, columns and any image description. Optional validation results can include a raw provider reply. The file omits images and cannot restore a project. |
 | Markdown | A table with optional description and validation notes. Review prompts and provider text before sharing. |
 | TEI XML | Numbered text blocks and line breaks with selected markers for uncertainty, gaps and expansions. Further editorial modelling belongs to the receiving project. |
 | PAGE-XML | Reconstructed text regions, supported reading order and available line geometry in the 2019-07-15 namespace. Keep the original for graphics, word structure and other source metadata. |
 | ZIP | Files for pages with transcriptions and a `manifest.json` in the archive folder. |
 
+The same export settings apply to individual files and to pages in an archive. Enabling metadata adds a revision entry in TEI XML and can include custom description prompts in JSON and Markdown. Custom validation prompts require both metadata and validation. PAGE creation dates and the archive date remain in the output regardless of that choice. See [download privacy](SECURITY.md#local-data-and-downloads) before sharing files.
+
 The archive manifest records `pageCount` and `exportedPages`. Its `files` list pairs one-based `pageNumber` values with filenames relative to the archive folder. Check gaps in the sequence for skipped pages. Names derive from page names or IIIF labels. The exporter removes recognized image extensions, handles reserved Windows names and characters, shortens long labels in the middle and numbers colliding filenames.
 
 ## Example material
 
-The [public catalogue](../docs/samples/index.json) identifies the synthetic ledger and its licence. The [historical catalogue](../data/historical-samples.json) records earlier examples with gaps in their reuse terms. See the [development data](../data/README.md) for the distinction between transcribed pages, empty PAGE skeletons and image-only material.
+The [public catalogue](../docs/samples/index.json) identifies the synthetic ledger and its licence. The project maintainer confirmed CC BY for the demo files stored in the repository, including the earlier examples in the [historical catalogue](../data/historical-samples.json). Check the terms of external IIIF collections separately. See the [development data](../data/README.md) for the distinction between transcribed pages, empty PAGE skeletons and image-only material.

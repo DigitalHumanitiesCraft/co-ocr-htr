@@ -6,8 +6,6 @@
  * Optional persistence (if enabled by user) is handled outside this service
  * via IndexedDB and restored into memory on startup.
  */
-
-import { normalizeMarkers } from '../utils/textFormatting.js';
 import { t } from './i18n.js';
 import {
   TRANSCRIPTION_PROMPT_BASE,
@@ -21,72 +19,16 @@ import {
   buildValidationPrompt
 } from './llm-prompts.js';
 import { DEFAULT_OLLAMA_ENDPOINT } from '../utils/constants.js';
-import { PROVIDERS } from './llm-providers.js';
+import { PROVIDERS, isOcrOnlyModel } from './llm-providers.js';
+import { LLMError, classifyError } from './llm-error.js';
+import { ProviderTransport } from './llm-transport.js';
+import { parseValidationResponse } from './llm-review.js';
 
+export { combineSignals } from './llm-transport.js';
 
-// ============================================
-// Timeouts
-// ============================================
-
-/** Timeout for cloud LLM API calls (240 seconds -- HTR with large documents needs time) */
-const CLOUD_TIMEOUT_MS = 240_000;
-
-/** Timeout for local Ollama calls (480 seconds -- local inference is significantly slower) */
-const OLLAMA_TIMEOUT_MS = 480_000;
-
-/** @param {AbortSignal[]} signals */
-export function combineSignals(signals) {
-  if (typeof AbortSignal.any === 'function') return AbortSignal.any(signals);
-  const controller = new AbortController();
-  for (const signal of signals) {
-    if (signal.aborted) {
-      controller.abort(signal.reason);
-      break;
-    }
-    signal.addEventListener('abort', () => controller.abort(signal.reason), { signal: controller.signal });
-  }
-  return controller.signal;
-}
-
-/**
- * Build an Error from a failed provider response. The body may be JSON or an
- * HTML error page; the HTTP status travels along so errors can be classified
- * by status instead of by message wording.
- */
-async function apiError(response, label) {
-  let detail = '';
-  try {
-    const json = JSON.parse(await response.text());
-    detail = json.error?.message || json.message || '';
-  } catch {
-    // Unreadable or non-JSON body (e.g. an HTML error page): fall back to the status
-  }
-  const error = new Error(detail || `${label}: ${response.status}`);
-  return Object.assign(error, { status: response.status });
-}
-
-/**
- * A streaming call is retried without streaming only when streaming itself
- * failed. An HTTP error, a timeout or a network failure would fail the same way
- * again and only double the requests and the waiting time.
- */
-function isStreamSpecificFailure(error) {
-  if (error?.status) return false;
-  if (error?.name === 'TimeoutError' || error?.name === 'AbortError') return false;
-  return !/failed to fetch|networkerror|load failed|network/i.test(error?.message || '');
-}
-
-// Prompts live in ./llm-prompts.js and provider definitions in ./llm-providers.js.
-
-// ============================================
-// LLM Service Class
-// ============================================
-
-class LLMService {
+class LLMService extends ProviderTransport {
   constructor() {
-    this.providers = PROVIDERS;
-    // Shared cancel switch for running requests; replaced after each cancel
-    this._cancel = new AbortController();
+    super();
     this.activeProvider = 'gemini';
     this.activeModel = null;
 
@@ -99,10 +41,6 @@ class LLMService {
     this.validationApiKeys = {};
   }
 
-  // ============================================
-  // Configuration
-  // ============================================
-
   /**
    * Set the active provider
    * @param {string} providerName - Provider name
@@ -113,7 +51,7 @@ class LLMService {
     }
     this.clearValidationProvider();
     this.activeProvider = providerName;
-    this.activeModel = null; // Reset to default
+    this.activeModel = this.providers[providerName].activeModel;
   }
 
   /**
@@ -128,6 +66,7 @@ class LLMService {
         throw new Error(`Unknown provider: ${providerOrModel}`);
       }
       this.providers[providerOrModel].activeModel = modelName;
+      if (providerOrModel === this.activeProvider) this.activeModel = modelName;
     } else {
       // One argument: just model name for active provider
       this.activeModel = providerOrModel;
@@ -226,12 +165,7 @@ class LLMService {
    * but cannot analyze/validate text without an image
    */
   isOcrOnlyModel() {
-    const model = this.getCurrentModel();
-    // DeepSeek-OCR and Mistral OCR are specifically OCR models, not general LLMs
-    return model.includes('deepseek-ocr') ||
-           model.includes('mistral-ocr') ||
-           this.activeProvider === 'mistral' ||
-           this.activeProvider === 'azure-mistral';
+    return isOcrOnlyModel(this.activeProvider, this.getCurrentModel());
   }
 
   /**
@@ -245,7 +179,6 @@ class LLMService {
     }
     this.validationProvider = provider;
     this.validationModel = model;
-    console.log(`[LLM] setValidationProvider: ${provider} (${model || 'default'})`);
   }
 
   /**
@@ -268,7 +201,6 @@ class LLMService {
   clearValidationProvider() {
     this.validationProvider = null;
     this.validationModel = null;
-    console.log('[LLM] clearValidationProvider');
   }
 
   /**
@@ -292,10 +224,6 @@ class LLMService {
     this.validationApiKeys = {};
   }
 
-  // ============================================
-  // Transcription
-  // ============================================
-
   /**
    * Transcribe an image using the active LLM provider
    * @param {string} imageBase64 - Base64 encoded image (without data URL prefix)
@@ -304,14 +232,12 @@ class LLMService {
    */
   async transcribe(imageBase64, options = {}) {
     const config = this.getProviderConfig();
-    console.log(`[LLM] transcribe() provider=${this.activeProvider}`);
 
     if (!config.supportsVision) {
       throw new Error(t('toast.providerNoVision', { name: config.name }));
     }
 
-    // Get API key from memory (not persisted for security)
-    const apiKey = this.providers[this.activeProvider]?.apiKey;
+    const apiKey = config.apiKey;
     if (!apiKey && config.authType !== 'none') {
       throw new Error(t('toast.noApiKeyFor', { name: config.name }));
     }
@@ -324,98 +250,25 @@ class LLMService {
       structuredContext
     );
     const model = this.getCurrentModel();
-    console.log(`[LLM] model=${model} image=${imageBase64 ? 'yes' : 'no'} context=${contextDescription ? 'yes' : 'no'}`);
 
     try {
-      let response;
-      const useStream = options.stream && this._supportsThinking(this.activeProvider);
-
-      switch (this.activeProvider) {
-        case 'gemini':
-          if (useStream) {
-            try {
-              response = await this._callGeminiStream(apiKey, model, prompt, imageBase64, {
-                useThinking: true, thinkingLevel: 'high',
-                onThinkingChunk: options.onThinkingChunk,
-                timeoutMs: options.timeoutMs
-              });
-            } catch (streamError) {
-              if (!isStreamSpecificFailure(streamError)) throw streamError;
-              console.warn('[Gemini] Stream fallback in transcribe():', streamError.message);
-              options.onStreamError?.(streamError);
-              response = await this._callGemini(apiKey, model, prompt, imageBase64);
-            }
-          } else {
-            response = await this._callGemini(apiKey, model, prompt, imageBase64);
-          }
-          break;
-        case 'openai':
-          response = await this._callOpenAI(apiKey, model, prompt, imageBase64);
-          break;
-        case 'anthropic':
-          if (useStream) {
-            try {
-              response = await this._callAnthropicStream(apiKey, model, prompt, imageBase64, {
-                onThinkingChunk: options.onThinkingChunk,
-                timeoutMs: options.timeoutMs
-              });
-            } catch (streamError) {
-              if (!isStreamSpecificFailure(streamError)) throw streamError;
-              console.warn('[Anthropic] Stream fallback in transcribe():', streamError.message);
-              options.onStreamError?.(streamError);
-              response = await this._callAnthropic(apiKey, model, prompt, imageBase64);
-            }
-          } else {
-            response = await this._callAnthropic(apiKey, model, prompt, imageBase64);
-          }
-          break;
-        case 'mistral':
-          response = await this._callMistral(apiKey, model, imageBase64);
-          break;
-        case 'azure-mistral':
-          response = await this._callAzureMistral(apiKey, model, imageBase64);
-          break;
-        case 'ollama':
-          if (useStream) {
-            try {
-              response = await this._callOllamaStream(model, prompt, imageBase64, {
-                onThinkingChunk: options.onThinkingChunk,
-                timeoutMs: options.timeoutMs
-              });
-            } catch (streamError) {
-              if (!isStreamSpecificFailure(streamError)) throw streamError;
-              console.warn('[Ollama] Stream fallback in transcribe():', streamError.message);
-              options.onStreamError?.(streamError);
-              response = await this._callOllama(model, prompt, imageBase64);
-            }
-          } else {
-            response = await this._callOllama(model, prompt, imageBase64);
-          }
-          break;
-        default:
-          throw new Error(`Provider ${this.activeProvider} not implemented`);
-      }
+      const provider = this.activeProvider;
+      const response = await this._request(provider, apiKey, model, prompt, imageBase64, options);
 
       // An empty answer (safety block, unparseable stream) must not replace the
       // existing transcription as if it were a result.
       if (!response || !String(response).trim()) {
         throw new LLMError('empty', t('toast.emptyResponse'));
       }
-      console.log(`[LLM] transcribe() OK, length=${response.length} chars`);
       return {
-        provider: this.activeProvider,
+        provider,
         model,
         raw: response
       };
     } catch (error) {
-      console.error(`[LLM] transcribe() FAILED:`, error.message);
-      throw this._handleError(error);
+      throw classifyError(error);
     }
   }
-
-  // ============================================
-  // Description (Illuminated Initials Analysis)
-  // ============================================
 
   /**
    * Describe illuminated initials using Gemini (enforces Gemini-only for vision analysis)
@@ -431,51 +284,25 @@ class LLMService {
       throw new Error(t('toast.geminiKeyRequired'));
     }
 
-    const model = this.providers.gemini.defaultModel || 'gemini-3-pro-preview';
+    const model = this.providers.gemini.defaultModel;
     const prompt = buildDescriptionPrompt(options.customPrompt);
 
-    console.log(`[LLM] describe() using Gemini model=${model} customPrompt=${!!options.customPrompt}`);
-
     try {
-      let response;
-
-      if (options.stream && this._supportsThinking('gemini')) {
-        try {
-          response = await this._callGeminiStream(apiKey, model, prompt, imageBase64, {
-            useThinking: true, thinkingLevel: 'high',
-            onThinkingChunk: options.onThinkingChunk,
-            timeoutMs: options.timeoutMs
-          });
-        } catch (streamError) {
-          if (!isStreamSpecificFailure(streamError)) throw streamError;
-          console.warn('[Gemini] Stream fallback in describe():', streamError.message);
-          options.onStreamError?.(streamError);
-          response = await this._callGemini(apiKey, model, prompt, imageBase64);
-        }
-      } else {
-        response = await this._callGemini(apiKey, model, prompt, imageBase64);
-      }
+      const response = await this._request('gemini', apiKey, model, prompt, imageBase64, options);
 
       if (!response || !String(response).trim()) {
         throw new LLMError('empty', t('toast.emptyResponse'));
       }
-      console.log(`[LLM] describe() OK, length=${response.length} chars`);
       return {
         provider: 'gemini',
         model,
         raw: response,
         customPrompt: options.customPrompt || ''
       };
-
     } catch (error) {
-      console.error(`[LLM] describe() FAILED:`, error.message);
-      throw this._handleError(error);
+      throw classifyError(error);
     }
   }
-
-  // ============================================
-  // Validation
-  // ============================================
 
   /**
    * Review transcription using LLM Review
@@ -492,1187 +319,32 @@ class LLMService {
     const { customPrompt = '', signal = this.cancelSignal } = options;
     signal?.throwIfAborted();
 
-    // Extract stream options
-    const streamOpts = {
-      signal,
-      stream: options.stream,
-      onThinkingChunk: options.onThinkingChunk,
-      onStreamError: options.onStreamError,
-      timeoutMs: options.timeoutMs
-    };
-
-    if (this.isOcrOnlyModel()) {
-      if (!this.validationProvider) {
-        throw new Error('Select a validation model for LLM review with an OCR-only model.');
-      }
-      try {
-        return await this._validateWithExplicitProvider(text, customPrompt, streamOpts);
-      } catch (error) {
-        throw this._handleError(error);
-      }
+    const explicit = this.isOcrOnlyModel();
+    const provider = explicit ? this.validationProvider : this.activeProvider;
+    if (!provider) {
+      throw new Error('Select a validation model for LLM review with an OCR-only model.');
     }
 
-    const config = this.getProviderConfig();
-    console.log(`[LLM] validate() using active provider: ${this.activeProvider} customPrompt=${!!customPrompt}`);
-
-    // Get API key from memory (not persisted for security)
-    const apiKey = this.providers[this.activeProvider]?.apiKey;
-
+    const config = this.providers[provider];
+    const apiKey = (explicit && this.getValidationApiKey(provider)) || config.apiKey;
     if (!apiKey && config.authType !== 'none') {
-      throw new Error(`No API key configured for ${config.name}. Please enter your API key in the LLM configuration dialog.`);
+      throw new Error(t('toast.noApiKeyFor', { name: config.name }));
     }
 
+    const model = explicit ? this.validationModel || config.defaultModel : this.getCurrentModel();
     const prompt = buildValidationPrompt(text, customPrompt);
-    const model = this.getCurrentModel();
-
     try {
-      const response = await this._callValidationProvider(
-        this.activeProvider, apiKey, model, prompt, streamOpts, 'validate()'
-      );
-
-      return this._parseValidationResponse(response);
+      const response = await this._request(provider, apiKey, model, prompt, null, {
+        ...options, signal, review: true
+      });
+      const result = parseValidationResponse(response);
+      if (explicit) {
+        result.validationProvider = { provider, model, name: config.name, explicit };
+      }
+      return result;
     } catch (error) {
-      console.error(`[LLM] validate() FAILED:`, error.message);
-      throw this._handleError(error);
+      throw classifyError(error);
     }
-  }
-
-  /**
-   * Dispatch a text validation call to the given provider, with stream fallback
-   * when thinking streaming is requested and supported.
-   * @private
-   */
-  async _callValidationProvider(provider, apiKey, model, prompt, streamOpts = {}, contextLabel = 'validate()') {
-    const { signal } = streamOpts;
-    const useStream = streamOpts.stream && this._supportsThinking(provider);
-    const withStreamFallback = async (label, streamCall, fallbackCall) => {
-      if (!useStream) return fallbackCall();
-      try {
-        return await streamCall();
-      } catch (streamError) {
-        if (!isStreamSpecificFailure(streamError)) throw streamError;
-        console.warn(`[${label}] Stream fallback in ${contextLabel}:`, streamError.message);
-        streamOpts.onStreamError?.(streamError);
-        signal?.throwIfAborted();
-        return fallbackCall();
-      }
-    };
-
-    switch (provider) {
-      case 'gemini':
-        return withStreamFallback(
-          'Gemini',
-          () => this._callGeminiStream(apiKey, model, prompt, null, {
-            useThinking: true, thinkingLevel: 'high',
-            onThinkingChunk: streamOpts.onThinkingChunk,
-            signal, timeoutMs: streamOpts.timeoutMs
-          }),
-          () => this._callGemini(apiKey, model, prompt, null, {
-            useThinking: true, thinkingLevel: 'high', signal
-          })
-        );
-      case 'openai':
-        return this._callOpenAI(apiKey, model, prompt, null, signal);
-      case 'anthropic':
-        return withStreamFallback(
-          'Anthropic',
-          () => this._callAnthropicStream(apiKey, model, prompt, null, {
-            onThinkingChunk: streamOpts.onThinkingChunk,
-            signal, timeoutMs: streamOpts.timeoutMs
-          }),
-          () => this._callAnthropic(apiKey, model, prompt, null, signal)
-        );
-      case 'ollama':
-        return withStreamFallback(
-          'Ollama',
-          () => this._callOllamaStream(model, prompt, null, {
-            onThinkingChunk: streamOpts.onThinkingChunk,
-            signal, timeoutMs: streamOpts.timeoutMs
-          }),
-          () => this._callOllama(model, prompt, null, signal)
-        );
-      default:
-        throw new Error(`Provider ${provider} not supported for validation`);
-    }
-  }
-
-  /**
-   * Validate using explicitly configured validation provider
-   * @private
-   */
-  async _validateWithExplicitProvider(text, customPrompt, streamOpts = {}) {
-    const provider = this.validationProvider;
-    const model = this.validationModel || this.providers[provider].defaultModel;
-    const apiKey = this.getValidationApiKey(provider) || this.providers[provider].apiKey;
-
-    if (!apiKey && this.providers[provider].authType !== 'none') {
-      throw new Error(
-        `Validation provider ${this.providers[provider].name} requires an API key. ` +
-        `Please configure it in LLM Configuration.`
-      );
-    }
-
-    const prompt = buildValidationPrompt(text, customPrompt);
-    const response = await this._callValidationProvider(
-      provider, apiKey, model, prompt, streamOpts, 'explicit validate()'
-    );
-
-    const result = this._parseValidationResponse(response);
-    result.validationProvider = {
-      provider,
-      model,
-      name: this.providers[provider].name,
-      explicit: true
-    };
-    return result;
-  }
-
-  // ============================================
-  // Streaming Support
-  // ============================================
-
-  /**
-   * Check if a provider supports thinking/reasoning tokens
-   * @param {string} provider - Provider name
-   * @returns {boolean}
-   */
-  _supportsThinking(provider) {
-    return ['gemini', 'anthropic', 'ollama'].includes(provider);
-  }
-
-  // ============================================
-  // Provider-specific API calls
-  // ============================================
-
-  async _callGemini(apiKey, model, prompt, imageBase64 = null, options = {}) {
-    console.log(`[Gemini] API call model=${model} thinking=${options.useThinking || false} image=${imageBase64 ? 'yes' : 'no'}`);
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-
-    /** @type {Array<{text:string}|{inline_data:{mime_type:string, data:string}}>} */
-    const parts = [{ text: prompt }];
-    if (imageBase64) {
-      parts.push({
-        inline_data: {
-          mime_type: 'image/jpeg',
-          data: imageBase64
-        }
-      });
-    }
-
-    // Gemini 3 specific configuration
-    const requestBody = {
-      contents: [{ parts }],
-      generationConfig: {
-        // Gemini 3: Temperature should be 1.0 for best results
-        // Lower values can cause unexpected behavior
-        temperature: 1.0,
-        // Thinking and answer tokens share maxOutputTokens; 8192 starved the answer
-        maxOutputTokens: 32768
-      }
-    };
-
-    // Add thinkingConfig for complex tasks (validation, analysis)
-    // thinkingLevel: "high" for more reasoning, "low" for faster responses
-    // includeThoughts: true to get thought parts in response (thought: true)
-    // NOTE: REST API requires camelCase (thinkingConfig, thinkingLevel, includeThoughts)
-    if (options.useThinking) {
-      try {
-        requestBody.generationConfig.thinkingConfig = {
-          thinkingLevel: options.thinkingLevel || 'low',
-          includeThoughts: true
-        };
-      } catch (_e) {
-        console.warn('[Gemini] thinkingConfig not supported, skipping');
-      }
-    }
-
-    // NOTE: media_resolution parameter removed - not supported by gemini-3-flash-preview
-    // The API returns: "Invalid value at 'generation_config.media_resolution'"
-    // Images are processed at default resolution which is sufficient for OCR
-
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify(requestBody),
-      signal: this._signal(CLOUD_TIMEOUT_MS, options.signal)
-    });
-
-    if (!response.ok) {
-      throw await apiError(response, 'Gemini API error');
-    }
-
-    const data = await response.json();
-    const candidate = data.candidates?.[0];
-    // When thinking is enabled, response contains both thinking parts (thought:true)
-    // and text parts. Never fall back to a thought part as the answer.
-    const responseParts = candidate?.content?.parts || [];
-    const text = responseParts
-      .filter(p => p.text !== undefined && p.thought !== true)
-      .map(p => p.text)
-      .join('');
-    if (!text.trim() && candidate?.finishReason === 'MAX_TOKENS') {
-      throw new LLMError('empty', 'Gemini reached maxOutputTokens during reasoning without producing an answer.');
-    }
-    console.log(`[Gemini] Response OK, length=${text.length} chars`);
-    return text;
-  }
-
-  /**
-   * Call Gemini API with streaming (SSE) to extract thinking tokens in real-time
-   * @param {string} apiKey
-   * @param {string} model
-   * @param {string} prompt
-   * @param {string|null} imageBase64
-   * @param {object} options - { useThinking, thinkingLevel, onThinkingChunk, timeoutMs }
-   * @returns {Promise<string>} Full text response (thinking tokens excluded)
-   */
-  async _callGeminiStream(apiKey, model, prompt, imageBase64 = null, options = {}) {
-    console.log(`[Gemini] Stream call model=${model} thinking=${options.useThinking || false}`);
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
-
-    /** @type {Array<{text:string}|{inline_data:{mime_type:string, data:string}}>} */
-    const parts = [{ text: prompt }];
-    if (imageBase64) {
-      parts.push({
-        inline_data: {
-          mime_type: 'image/jpeg',
-          data: imageBase64
-        }
-      });
-    }
-
-    const requestBody = {
-      contents: [{ parts }],
-      generationConfig: {
-        temperature: 1.0,
-        maxOutputTokens: 32768
-      }
-    };
-
-    if (options.useThinking) {
-      requestBody.generationConfig.thinkingConfig = {
-        thinkingLevel: options.thinkingLevel || 'low',
-        includeThoughts: true
-      };
-    }
-
-    const timeoutMs = options.timeoutMs || CLOUD_TIMEOUT_MS;
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify(requestBody),
-      signal: this._signal(timeoutMs, options.signal)
-    });
-
-    if (!response.ok) {
-      throw await apiError(response, 'Gemini streaming error');
-    }
-
-    return this._parseGeminiSSE(response.body, options.onThinkingChunk);
-  }
-
-  /**
-   * Parse Gemini SSE stream, extracting thinking parts and accumulating text
-   * @param {ReadableStream} body - Response body stream
-   * @param {Function|undefined} onThinkingChunk - Callback for thinking tokens
-   * @returns {Promise<string>} Accumulated text response
-   */
-  async _parseGeminiSSE(body, onThinkingChunk) {
-    const reader = body.getReader();
-    const decoder = new TextDecoder();
-    let fullText = '';
-    let buffer = '';
-    let finishReason = null;
-
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-
-        // Process complete SSE lines
-        const lines = buffer.split('\n');
-        // Keep last potentially incomplete line in buffer
-        buffer = lines.pop() || '';
-
-        for (const line of lines) {
-          if (!line.startsWith('data: ')) continue;
-          const jsonStr = line.slice(6).trim();
-          if (!jsonStr || jsonStr === '[DONE]') continue;
-
-          try {
-            const chunk = JSON.parse(jsonStr);
-            const candidate = chunk.candidates?.[0];
-            if (candidate?.finishReason) {
-              finishReason = candidate.finishReason;
-            }
-            const parts = candidate?.content?.parts || [];
-
-            for (const part of parts) {
-              if (part.thought === true && onThinkingChunk) {
-                // This is a thinking part -- forward to callback
-                onThinkingChunk(part.text || '');
-              } else if (part.text !== undefined && part.thought !== true) {
-                // Regular text part -- accumulate
-                fullText += part.text;
-              }
-            }
-          } catch (_parseErr) {
-            // Malformed JSON chunk -- skip silently
-          }
-        }
-      }
-    } finally {
-      reader.releaseLock();
-    }
-
-    if (!fullText.trim() && finishReason === 'MAX_TOKENS') {
-      throw new LLMError('empty', 'Gemini reached maxOutputTokens during reasoning without producing an answer.');
-    }
-
-    return fullText;
-  }
-
-  /**
-   * Call Anthropic API with streaming to extract extended thinking tokens
-   * @param {string} apiKey
-   * @param {string} model
-   * @param {string} prompt
-   * @param {string|null} imageBase64
-   * @param {object} options - { onThinkingChunk, timeoutMs }
-   * @returns {Promise<string>} Full text response (thinking tokens excluded)
-   */
-  async _callAnthropicStream(apiKey, model, prompt, imageBase64 = null, options = {}) {
-    console.log(`[Anthropic] Stream call model=${model} image=${imageBase64 ? 'yes' : 'no'}`);
-
-    const content = [];
-    if (imageBase64) {
-      content.push({
-        type: 'image',
-        source: {
-          type: 'base64',
-          media_type: 'image/jpeg',
-          data: imageBase64
-        }
-      });
-    }
-    content.push({ type: 'text', text: prompt });
-
-    const requestBody = {
-      model,
-      max_tokens: 16000,
-      stream: true,
-      thinking: {
-        type: 'enabled',
-        budget_tokens: 10000
-      },
-      messages: [{ role: 'user', content }]
-    };
-
-    const timeoutMs = options.timeoutMs || CLOUD_TIMEOUT_MS;
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-access': 'true'
-      },
-      body: JSON.stringify(requestBody),
-      signal: this._signal(timeoutMs, options.signal)
-    });
-
-    if (!response.ok) {
-      throw await apiError(response, 'Anthropic streaming error');
-    }
-
-    return this._parseAnthropicSSE(response.body, options.onThinkingChunk);
-  }
-
-  /**
-   * Parse Anthropic SSE stream, extracting thinking_delta and text_delta
-   * @param {ReadableStream} body
-   * @param {Function|undefined} onThinkingChunk
-   * @returns {Promise<string>}
-   */
-  async _parseAnthropicSSE(body, onThinkingChunk) {
-    const reader = body.getReader();
-    const decoder = new TextDecoder();
-    let fullText = '';
-    let buffer = '';
-
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-
-        for (const line of lines) {
-          if (!line.startsWith('data: ')) continue;
-          const jsonStr = line.slice(6).trim();
-          if (!jsonStr || jsonStr === '[DONE]') continue;
-
-          try {
-            const event = JSON.parse(jsonStr);
-
-            if (event.type === 'content_block_delta') {
-              const delta = event.delta;
-              if (delta?.type === 'thinking_delta' && onThinkingChunk) {
-                onThinkingChunk(delta.thinking || '');
-              } else if (delta?.type === 'text_delta') {
-                fullText += delta.text || '';
-              }
-            }
-          } catch (_parseErr) {
-            // Malformed JSON chunk -- skip
-          }
-        }
-      }
-    } finally {
-      reader.releaseLock();
-    }
-
-    return fullText;
-  }
-
-  /**
-   * Call Ollama API with streaming, parsing <think> tags for reasoning
-   * @param {string} model
-   * @param {string} prompt
-   * @param {string|null} imageBase64
-   * @param {object} options - { onThinkingChunk, timeoutMs }
-   * @returns {Promise<string>} Full text response (think tags removed)
-   */
-  async _callOllamaStream(model, prompt, imageBase64 = null, options = {}) {
-    const ollamaUrl = this.providers.ollama.endpoint;
-    console.log(`[Ollama] Stream call model=${model} image=${imageBase64 ? 'yes' : 'no'}`);
-
-    const isVisionModel = imageBase64 && (
-      model.includes('deepseek-ocr') ||
-      model.includes('llava') ||
-      model.includes('vision')
-    );
-
-    let endpoint;
-    let body;
-
-    if (isVisionModel) {
-      endpoint = `${ollamaUrl}/api/chat`;
-      const simplePrompt = 'Extract the text in the image.';
-      body = {
-        model,
-        messages: [{ role: 'user', content: simplePrompt, images: [imageBase64] }],
-        stream: true
-      };
-    } else {
-      endpoint = `${ollamaUrl}/api/generate`;
-      body = { model, prompt, stream: true, images: imageBase64 ? [imageBase64] : undefined };
-    }
-
-    const timeoutMs = options.timeoutMs || OLLAMA_TIMEOUT_MS;
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: this._signal(timeoutMs, options.signal)
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`Ollama streaming error: ${response.status} - ${errorText}`);
-    }
-
-    return this._parseOllamaStream(response.body, isVisionModel, options.onThinkingChunk);
-  }
-
-  /**
-   * Parse Ollama NDJSON stream with <think> tag state machine
-   * @param {ReadableStream} body
-   * @param {boolean} isChatEndpoint - true for /api/chat, false for /api/generate
-   * @param {Function|undefined} onThinkingChunk
-   * @returns {Promise<string>}
-   */
-  async _parseOllamaStream(body, isChatEndpoint, onThinkingChunk) {
-    const reader = body.getReader();
-    const decoder = new TextDecoder();
-    let fullText = '';
-    let buffer = '';
-    // State machine for <think> tag parsing
-    let insideThink = false;
-    let tagBuffer = '';
-
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-
-        for (const line of lines) {
-          if (!line.trim()) continue;
-
-          try {
-            const chunk = JSON.parse(line);
-            // Extract token from response (generate) or message.content (chat)
-            const token = isChatEndpoint
-              ? (chunk.message?.content || '')
-              : (chunk.response || '');
-
-            if (!token) continue;
-
-            // Process token through think-tag state machine
-            const result = this._processOllamaToken(token, insideThink, tagBuffer, onThinkingChunk);
-            insideThink = result.insideThink;
-            tagBuffer = result.tagBuffer;
-            fullText += result.text;
-          } catch (_parseErr) {
-            // Malformed JSON line -- skip
-          }
-        }
-      }
-    } finally {
-      reader.releaseLock();
-    }
-
-    // Flush any remaining tagBuffer as regular text
-    if (tagBuffer) {
-      fullText += tagBuffer;
-    }
-
-    return fullText;
-  }
-
-  /**
-   * Process a single Ollama token through the <think> tag state machine.
-   * Handles tag boundaries that may span across token boundaries.
-   * @param {string} token
-   * @param {boolean} insideThink
-   * @param {string} tagBuffer - partial tag match buffer
-   * @param {Function|undefined} onThinkingChunk
-   * @returns {{ text: string, insideThink: boolean, tagBuffer: string }}
-   */
-  _processOllamaToken(token, insideThink, tagBuffer, onThinkingChunk) {
-    let text = '';
-    let combined = tagBuffer + token;
-    tagBuffer = '';
-
-    while (combined.length > 0) {
-      if (insideThink) {
-        // Look for </think> closing tag
-        const closeIdx = combined.indexOf('</think>');
-        if (closeIdx !== -1) {
-          // Thinking text before the close tag
-          const thinkText = combined.slice(0, closeIdx);
-          if (thinkText && onThinkingChunk) {
-            onThinkingChunk(thinkText);
-          }
-          combined = combined.slice(closeIdx + 8); // skip '</think>'
-          insideThink = false;
-        } else {
-          // Check for partial closing tag at end
-          const partialMatch = this._partialTagMatch(combined, '</think>');
-          if (partialMatch > 0) {
-            // Buffer the potential partial tag
-            const safeText = combined.slice(0, combined.length - partialMatch);
-            if (safeText && onThinkingChunk) {
-              onThinkingChunk(safeText);
-            }
-            tagBuffer = combined.slice(combined.length - partialMatch);
-          } else {
-            // All thinking text
-            if (onThinkingChunk) {
-              onThinkingChunk(combined);
-            }
-          }
-          combined = '';
-        }
-      } else {
-        // Look for <think> opening tag
-        const openIdx = combined.indexOf('<think>');
-        if (openIdx !== -1) {
-          // Regular text before the open tag
-          text += combined.slice(0, openIdx);
-          combined = combined.slice(openIdx + 7); // skip '<think>'
-          insideThink = true;
-        } else {
-          // Check for partial opening tag at end
-          const partialMatch = this._partialTagMatch(combined, '<think>');
-          if (partialMatch > 0) {
-            text += combined.slice(0, combined.length - partialMatch);
-            tagBuffer = combined.slice(combined.length - partialMatch);
-          } else {
-            text += combined;
-          }
-          combined = '';
-        }
-      }
-    }
-
-    return { text, insideThink, tagBuffer };
-  }
-
-  /**
-   * Check if the end of text is a partial match for the beginning of tag.
-   * Returns the length of the partial match (0 if none).
-   * @param {string} text
-   * @param {string} tag
-   * @returns {number}
-   */
-  _partialTagMatch(text, tag) {
-    const maxLen = Math.min(text.length, tag.length - 1);
-    for (let len = maxLen; len > 0; len--) {
-      if (text.endsWith(tag.slice(0, len))) {
-        return len;
-      }
-    }
-    return 0;
-  }
-
-  async _callOpenAI(apiKey, model, prompt, imageBase64 = null, signal = null) {
-    console.log(`[OpenAI] API call model=${model} image=${imageBase64 ? 'yes' : 'no'}`);
-    /** @type {Array<{type:'text', text:string}|{type:'image_url', image_url:{url:string}}>} */
-    const content = [{ type: 'text', text: prompt }];
-    if (imageBase64) {
-      content.push({
-        type: 'image_url',
-        image_url: { url: `data:image/jpeg;base64,${imageBase64}` }
-      });
-    }
-
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`
-      },
-      body: JSON.stringify({
-        model,
-        messages: [{ role: 'user', content }],
-        max_tokens: 4096,
-        temperature: 0.1
-      }),
-      signal: this._signal(CLOUD_TIMEOUT_MS, signal)
-    });
-
-    if (!response.ok) {
-      throw await apiError(response, 'OpenAI API error');
-    }
-
-    const data = await response.json();
-    return data.choices?.[0]?.message?.content || '';
-  }
-
-  async _callAnthropic(apiKey, model, prompt, imageBase64 = null, signal = null) {
-    const content = [];
-    if (imageBase64) {
-      content.push({
-        type: 'image',
-        source: {
-          type: 'base64',
-          media_type: 'image/jpeg',
-          data: imageBase64
-        }
-      });
-    }
-    content.push({ type: 'text', text: prompt });
-
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-access': 'true'
-      },
-      body: JSON.stringify({
-        model,
-        max_tokens: 4096,
-        messages: [{ role: 'user', content }]
-      }),
-      signal: this._signal(CLOUD_TIMEOUT_MS, signal)
-    });
-
-    if (!response.ok) {
-      throw await apiError(response, 'Anthropic API error');
-    }
-
-    const data = await response.json();
-    return data.content?.[0]?.text || '';
-  }
-
-  /**
-   * Call Mistral OCR API
-   * @param {string} apiKey - Mistral API key
-   * @param {string} model - Model ID (e.g., 'mistral-ocr-latest')
-   * @param {string} imageBase64 - Base64-encoded image (without data URL prefix)
-   * @returns {Promise<string>} Extracted text
-   */
-  async _callMistral(apiKey, model, imageBase64) {
-    console.log(`[Mistral] OCR API call model=${model} image=${imageBase64 ? 'yes' : 'no'}`);
-
-    if (!imageBase64) {
-      throw new Error(t('toast.mistralImageRequired'));
-    }
-
-    // Convert base64 to data URL format required by Mistral
-    const dataUrl = `data:image/jpeg;base64,${imageBase64}`;
-
-    const requestBody = {
-      model,
-      document: {
-        type: 'image_url',
-        image_url: dataUrl
-      }
-      // Optional: table_format, extract_header, extract_footer, include_image_base64
-    };
-
-    const response = await fetch('https://api.mistral.ai/v1/ocr', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(requestBody),
-      signal: this._signal(CLOUD_TIMEOUT_MS)
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(t('toast.apiErrorDetail', { provider: 'Mistral OCR', status: response.status, detail: errorText }));
-    }
-
-    const data = await response.json();
-    console.log(`[Mistral] Response OK, pages=${data.pages?.length || 0}`);
-
-    // Extract text from first page's markdown
-    const text = data.pages?.[0]?.markdown || '';
-    console.log(`[Mistral] Extracted text length=${text.length} chars`);
-    return text;
-  }
-
-  async _callAzureMistral(apiKey, model, imageBase64) {
-    const endpoint = this.providers['azure-mistral']?.endpoint;
-    if (!endpoint) {
-      throw new Error(t('toast.azureEndpointRequired'));
-    }
-    if (!imageBase64) {
-      throw new Error(t('toast.mistralImageRequired'));
-    }
-
-    console.log(`[Azure-Mistral] OCR call model=${model} endpoint=${endpoint}`);
-
-    const dataUrl = `data:image/jpeg;base64,${imageBase64}`;
-    const requestBody = {
-      model,
-      document: {
-        type: 'image_url',
-        image_url: dataUrl
-      }
-    };
-
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'api-key': apiKey,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(requestBody),
-      signal: this._signal(CLOUD_TIMEOUT_MS)
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(t('toast.apiErrorDetail', { provider: 'Azure Mistral OCR', status: response.status, detail: errorText }));
-    }
-
-    const data = await response.json();
-    console.log(`[Azure-Mistral] Response OK, pages=${data.pages?.length || 0}`);
-
-    const text = data.pages?.[0]?.markdown || '';
-    console.log(`[Azure-Mistral] Extracted text length=${text.length} chars`);
-    return text;
-  }
-
-  async _callOllama(model, prompt, imageBase64 = null, signal = null) {
-    // Use endpoint from provider config (set via setEndpoint) or fallback
-    const ollamaUrl = this.providers.ollama.endpoint;
-
-    // DeepSeek-OCR and other vision models require /api/chat endpoint
-    // and work better with simpler prompts
-    const isVisionModel = imageBase64 && (
-      model.includes('deepseek-ocr') ||
-      model.includes('llava') ||
-      model.includes('vision')
-    );
-
-    if (isVisionModel) {
-      // Use /api/chat for vision models (required for DeepSeek-OCR)
-      // DeepSeek-OCR works best with simple, direct prompts
-      const simplePrompt = 'Extract the text in the image.';
-
-      const body = {
-        model,
-        messages: [{
-          role: 'user',
-          content: simplePrompt,
-          images: [imageBase64]
-        }],
-        stream: false
-      };
-
-      console.log(`[Ollama] Calling ${ollamaUrl}/api/chat model=${model} (vision mode)`);
-      console.log(`[Ollama] Image base64 length: ${imageBase64.length}`);
-
-      const response = await fetch(`${ollamaUrl}/api/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: this._signal(OLLAMA_TIMEOUT_MS, signal)
-      });
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`Ollama API error: ${response.status} - ${errorText}`);
-      }
-
-      const data = await response.json();
-
-      return data.message?.content || '';
-    }
-
-    // Standard /api/generate for non-vision models
-    const body = {
-      model,
-      prompt,
-      stream: false
-    };
-
-    if (imageBase64) {
-      body.images = [imageBase64];
-    }
-
-    console.log(`[Ollama] Calling ${ollamaUrl}/api/generate model=${model}`);
-
-    const response = await fetch(`${ollamaUrl}/api/generate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: this._signal(OLLAMA_TIMEOUT_MS, signal)
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`Ollama API error: ${response.status} - ${errorText}`);
-    }
-
-    const data = await response.json();
-
-    return data.response || '';
-  }
-
-  // ============================================
-  // Response Parsing
-  // ============================================
-
-  _parseTranscriptionResponse(raw) {
-    const segments = [];
-    const lines = raw.split('\n').filter(line => line.trim());
-
-    let lineNumber = 1;
-    let inTable = false;
-
-    for (const line of lines) {
-      // Skip header separator
-      if (line.match(/^\|[-\s|]+\|$/)) {
-        inTable = true;
-        continue;
-      }
-
-      // Check if it's a table row
-      if (line.startsWith('|') && line.endsWith('|')) {
-        if (!inTable) {
-          // This is the header
-          inTable = true;
-          continue;
-        }
-
-        // Parse table row
-        const cells = line.split('|').slice(1, -1).map(c => c.trim());
-
-        // Determine confidence based on markers
-        let confidence = 'certain';
-        const text = cells.join(' | ');
-        if (text.includes('[illegible]')) {
-          confidence = 'uncertain';
-        } else if (text.includes('[?]')) {
-          confidence = 'likely';
-        }
-
-        segments.push({
-          lineNumber,
-          text,
-          confidence,
-          fields: this._parseFields(cells)
-        });
-
-        lineNumber++;
-      }
-    }
-
-    return segments;
-  }
-
-  _parseFields(cells) {
-    // Common column names for historical documents
-    const commonColumns = ['datum', 'name', 'beschreibung', 'betrag', 'date', 'description', 'amount'];
-    const fields = {};
-
-    cells.forEach((cell, index) => {
-      const key = commonColumns[index] || `col${index + 1}`;
-      fields[key] = cell;
-    });
-
-    return fields;
-  }
-
-  _extractColumns(raw) {
-    const lines = raw.split('\n').filter(line => line.trim());
-
-    for (const line of lines) {
-      if (line.startsWith('|') && !line.match(/^\|[-\s|]+\|$/)) {
-        // This is likely the header
-        const headers = line.split('|').slice(1, -1).map(h => h.trim());
-        return headers.map((label, _index) => ({
-          id: label.toLowerCase().replace(/\s+/g, '_'),
-          label,
-          width: 'auto'
-        }));
-      }
-    }
-
-    return [];
-  }
-
-  _parseValidationResponse(raw) {
-    try {
-      // Try to parse JSON from response
-      const jsonMatch = raw.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        const parsed = JSON.parse(jsonMatch[0]);
-
-        if (typeof parsed.confidence !== 'string' || !parsed.confidence.trim() ||
-            (parsed.issues !== undefined && !Array.isArray(parsed.issues)) ||
-            [parsed.summary, parsed.reasoning].some(value => value !== undefined && typeof value !== 'string')) {
-          throw new Error('Invalid review format');
-        }
-        const confidence = this._normalizeConfidence(parsed.confidence);
-
-        // Validate and normalize issues, filter out broken ones
-        const issues = (parsed.issues || [])
-          .map(issue => this._normalizeIssue(issue))
-          .filter(issue => issue !== null);
-
-        return {
-          confidence,
-          reasoning: parsed.reasoning || parsed.summary || '',
-          summary: parsed.summary || parsed.reasoning || '',
-          issues,
-          raw
-        };
-      }
-    } catch (e) {
-      console.warn('[LLM] JSON parse failed in validation response:', e.message);
-    }
-
-    // An unparseable review is not evidence about the transcription, so it must never read as confident
-    return {
-      confidence: 'uncertain',
-      parseError: true,
-      reasoning: raw,
-      summary: '',
-      issues: [],
-      raw
-    };
-  }
-
-  /**
-   * Normalize a confidence value to canonical form.
-   * Canonical values: 'confident', 'likely', 'uncertain'
-   */
-  _normalizeConfidence(value) {
-    if (!value || typeof value !== 'string') return 'uncertain';
-    const lower = value.toLowerCase().trim();
-    // Canonical values
-    if (lower === 'confident' || lower === 'certain' || lower === 'sure' || lower === 'high') return 'confident';
-    if (lower === 'likely' || lower === 'check-worthy' || lower === 'medium') return 'likely';
-    if (lower === 'uncertain' || lower === 'problematic' || lower === 'low') return 'uncertain';
-    return 'uncertain';
-  }
-
-  /**
-   * Validate and normalize a single issue object.
-   * Returns null for fundamentally broken issues (missing text AND suggestion).
-   * Required fields: line, text, type, suggestion, explanation
-   */
-  _normalizeIssue(issue) {
-    if (!issue || typeof issue !== 'object') return null;
-
-    // line: must be positive integer (>=1), default 1 for missing/invalid
-    let line = typeof issue.line === 'number' ? issue.line : parseInt(issue.line, 10);
-    if (!Number.isFinite(line) || line < 1) line = 1;
-    line = Math.floor(line);
-
-    // text: must be string, normalize markers to canonical forms
-    const text = (typeof issue.text === 'string') ? normalizeMarkers(issue.text.trim()) : '';
-
-    // suggestion: string or null, normalize markers to canonical forms
-    let suggestion = null;
-    if (typeof issue.suggestion === 'string' && issue.suggestion.trim()) {
-      suggestion = normalizeMarkers(issue.suggestion);
-    }
-
-    // Drop issues with neither text nor suggestion -- not actionable
-    if (!text && !suggestion) return null;
-
-    // explanation: string, fallback to suggestion
-    const explanation = (typeof issue.explanation === 'string' && issue.explanation.trim())
-      ? issue.explanation
-      : (suggestion || '');
-
-    // type: normalize to valid enum
-    const type = this._normalizeIssueType(issue.type);
-
-    const normalized = { line, text, type, suggestion, explanation };
-
-    // Optional metadata fields -- pass through if present and valid
-    if (typeof issue.stage === 'string' && issue.stage.trim()) {
-      normalized.stage = issue.stage.trim();
-    }
-    if (Array.isArray(issue.alternatives) && issue.alternatives.length > 0) {
-      normalized.alternatives = issue.alternatives.filter(a => typeof a === 'string');
-    }
-    if (typeof issue.score === 'number' && Number.isFinite(issue.score)) {
-      normalized.score = Math.max(0, Math.min(1, issue.score));
-    }
-
-    return normalized;
-  }
-
-  /**
-   * Normalize issue type to valid type
-   */
-  _normalizeIssueType(type) {
-    if (type && VALID_ISSUE_TYPES.includes(type)) {
-      return type;
-    }
-    // Try to infer from common variations
-    if (type) {
-      const lower = type.toLowerCase();
-      if (lower.includes('spell') || lower.includes('ortho')) return 'spelling';
-      if (lower.includes('accent') || lower.includes('diacritic')) return 'accent';
-      if (lower.includes('abbrev') || lower.includes('abkuerz')) return 'abbreviation';
-      if (lower.includes('illegib') || lower.includes('unles')) return 'illegible';
-      if (lower.includes('ocr') || lower.includes('artifact')) return 'ocr_artifact';
-      if (lower.includes('histor')) return 'historical';
-      if (lower.includes('struct') || lower.includes('layout')) return 'structural';
-      if (lower.includes('plausib')) return 'plausibility';
-    }
-    return 'spelling'; // Default fallback
-  }
-
-  /**
-   * Request signal: aborts on timeout or when the user cancels.
-   * @param {number} timeoutMs
-   * @param {AbortSignal} [signal]
-   * @returns {AbortSignal}
-   */
-  _signal(timeoutMs, signal = null) {
-    const timeout = AbortSignal.timeout(timeoutMs);
-    const signals = [timeout, this.cancelSignal];
-    if (signal && signal !== this.cancelSignal) signals.push(signal);
-    return combineSignals(signals);
-  }
-
-  // Capture this once per operation, before cancelRequests replaces the controller.
-  get cancelSignal() {
-    return this._cancel.signal;
-  }
-
-  /**
-   * Abort every request in flight (cancel button of a single-page operation).
-   */
-  cancelRequests() {
-    this._cancel.abort();
-    this._cancel = new AbortController();
-  }
-
-  // ============================================
-  // Error Handling
-  // ============================================
-
-  _tr(key, fallback) {
-    const translated = t(key);
-    return translated === key ? fallback : translated;
-  }
-
-  _handleError(error) {
-    if (error instanceof LLMError) return error;
-    const message = error.message || this._tr('errors.unknown', 'Unknown error');
-    const status = error.status;
-    const authMsg = this._tr('errors.invalidApiKey', 'Invalid API key. Please check your configuration.');
-    const rateMsg = this._tr('errors.rateLimit', 'Rate limit exceeded. Please wait and try again.');
-    const timeoutMsg = this._tr('errors.timeout', 'Request timed out. Please try again.');
-    const networkMsg = this._tr('errors.network', 'Network error. Please check your connection.');
-
-    // Classify by HTTP status first; Gemini reports an invalid key as 400
-    // "API key not valid", which the message checks below never matched.
-    if (status === 401 || status === 403 || (status === 400 && /api key/i.test(message))) {
-      return new LLMError('auth', authMsg);
-    }
-    if (status === 429) {
-      return new LLMError('rate_limit', rateMsg);
-    }
-    if (error.name === 'TimeoutError') {
-      return new LLMError('timeout', timeoutMsg);
-    }
-    if (error.name === 'AbortError') {
-      return new LLMError('cancelled', t('toast.operationCancelled'));
-    }
-
-    // Categorize error
-    if (message.includes('401') || message.includes('Unauthorized') || message.includes('invalid_api_key')) {
-      return new LLMError('auth', authMsg);
-    }
-    if (message.includes('429') || message.includes('rate limit') || message.includes('quota')) {
-      return new LLMError('rate_limit', rateMsg);
-    }
-    if (message.includes('network') || message.includes('fetch') || message.includes('CORS')) {
-      return new LLMError('network', networkMsg);
-    }
-    if (message.includes('timeout')) {
-      return new LLMError('timeout', timeoutMsg);
-    }
-
-    return new LLMError('unknown', message);
-  }
-}
-
-/**
- * Custom error class for LLM errors
- */
-class LLMError extends Error {
-  constructor(type, message) {
-    super(message);
-    this.name = 'LLMError';
-    this.type = type; // auth, rate_limit, network, timeout, unknown
   }
 }
 

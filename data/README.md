@@ -1,6 +1,6 @@
 # Data Directory
 
-Development material for coOCR/HTR includes transcribed pages, empty PAGE records and images without text. Local paths in the [historical catalogue](historical-samples.json) are relative to this directory. The [reuse notes](../knowledge/IMPROVEMENTS.md#historical-samples) identify gaps in the documentation of rights.
+Development material for coOCR/HTR includes transcribed pages, empty PAGE records and images without text. Local paths in the [historical catalogue](historical-samples.json) are relative to this directory. The [reuse notes](../knowledge/IMPROVEMENTS.md#historical-samples) distinguish the CC BY demo files from external collections and document gaps in their provenance.
 
 ## Directory Structure
 

@@ -1,27 +1,14 @@
 import { storage } from './services/storage.js';
 import { t } from './services/i18n.js';
-import { alignLines } from './utils/lineAlign.js';
+import {
+  belongsToPage, pageRecord, readPage, reconcileLines, reconcileRegions, segmentsToLines, validationData
+} from './pageData.js';
+import { documentData, initialState, restoreSessionData, sessionRecord } from './sessionData.js';
 
-/**
- * Generate a UUID v4
- */
+export { migrateTranscriptionRules } from './sessionData.js';
+
 function generateId() {
   return crypto.randomUUID();
-}
-
-function emptyTranscription() {
-  return {
-    id: null,
-    provider: '',
-    model: '',
-    raw: '',
-    segments: [],
-    columns: [],
-    lines: [],
-    pageImage: null,
-    pageRegions: [],
-    readingOrder: []
-  };
 }
 
 /**
@@ -32,121 +19,12 @@ class AppState extends EventTarget {
   constructor() {
     super();
 
-    this.data = this._initialState();
+    this.data = initialState();
 
     // A crash skips the pagehide flush, so keep the debounce short.
     this._autoSaveTimer = null;
     this._autoSaveDelay = 1500;
   }
-
-  _initialState() {
-    return {
-      // Active project
-      project: {
-        id: null,
-        name: ''
-      },
-
-      // Document info (current page)
-      document: {
-        id: null,
-        filename: '',
-        mimeType: '',
-        dataUrl: '',        // Base64 image data (current page)
-        width: 0,
-        height: 0
-      },
-
-      // Multi-page support
-      pages: [],            // Array of page objects: { id, filename, dataUrl, width, height, pageXml? }
-      currentPageIndex: 0,  // 0-based index
-
-      // Per-page transcriptions: { [pageId]: { segments, columns, provider, model } }
-      pageTranscriptions: {},
-
-      // Legacy image (for backward compatibility with viewer.js)
-      image: {
-        url: '',
-        width: 0,
-        height: 0
-      },
-
-      // Bounding box regions (from LLM or PAGE-XML) - current page only
-      regions: [],
-
-      // Transcription data (current page)
-      transcription: emptyTranscription(),
-
-      // Description data (illuminated initials analysis, current page)
-      description: {
-        id: null,
-        provider: 'gemini', // Always 'gemini' for descriptions
-        model: '',          // e.g., 'gemini-3-pro-preview'
-        customPrompt: '',   // User's custom analysis prompt
-        raw: '',            // LLM response text
-        timestamp: null     // ISO timestamp
-      },
-
-      // Per-page descriptions: { [pageId]: {...}, ... }
-      pageDescriptions: {},
-
-      // Batch descriptions (all pages)
-      batchDescriptions: [],  // Array of description results per page
-
-      // Validation state
-      validation: {
-        status: 'idle',     // idle | running | complete | error
-        rules: [],          // Rule-based validation results
-        llmJudge: null,     // LLM Review result
-        summary: null,      // Validation summary (totalIssues, etc.)
-        timestamp: null,    // ISO timestamp of last validation
-        customPrompt: '',   // User-defined expert validation prompt
-        pipeline: null      // Post-processing pipeline metadata (stage2/stage3 status, duration)
-      },
-
-      // Preserve correction records from older projects.
-      corrections: [],
-
-      // Batch results (all pages)
-      batchTranscriptions: [],  // Array of transcription results per page
-      batchValidations: [],     // Array of validation results per page
-
-      // Batch operation state
-      batch: {
-        operation: null,      // 'transcription' | 'validation' | 'description' | null
-        status: 'idle',       // 'idle' | 'running' | 'complete' | 'aborted'
-        currentIndex: 0,
-        total: 0,
-        successCount: 0,
-        errorCount: 0,
-        abortRequested: false
-      },
-
-      // UI state
-      ui: {
-        zoom: 100,
-        selectedLine: null,
-        isLoading: false,
-        loadingMessage: '',
-        activeDialog: null,  // null | 'apiKey' | 'upload' | 'export' | 'settings'
-        error: null
-      },
-
-      context: null,
-      // Project-level transcription rules (Markdown)
-      transcriptionRulesMarkdown: '',
-
-      // Session metadata
-      meta: {
-        createdAt: null,
-        updatedAt: null
-      }
-    };
-  }
-
-  // ============================================
-  // Getters
-  // ============================================
 
   getState() {
     return this.data;
@@ -171,20 +49,15 @@ class AppState extends EventTarget {
            this.data.regions.some(r => r.x !== undefined);
   }
 
-  // ============================================
-  // Document Management
-  // ============================================
-
   /**
    * Reset document/transcription state for a fresh project.
    * Preserves UI settings but clears all document data.
    */
-  _resetState() {
+  _resetState(next = initialState()) {
     if (this._autoSaveTimer) {
       clearTimeout(this._autoSaveTimer);
       this._autoSaveTimer = null;
     }
-    const next = this._initialState();
     next.ui.zoom = this.data.ui.zoom;
     Object.assign(this.data, next);
   }
@@ -213,6 +86,7 @@ class AppState extends EventTarget {
   setDocument(file, dataUrl) {
     const docId = generateId();
 
+    Object.assign(this.data, documentData());
     this.data.document = {
       id: docId,
       filename: file.name,
@@ -226,28 +100,7 @@ class AppState extends EventTarget {
 
     this.data.image = { url: dataUrl, width: 0, height: 0 };
 
-    // Reset transcription, regions, and validation
-    this.data.transcription = emptyTranscription();
-    this.data.regions = [];  // Clear bounding boxes
-    this._emit('regionsChanged', { regions: [] });  // Notify UI to clear overlays
-
-    // Reset multi-page data for single-page documents
-    this.data.pages = [];
-    this.data.currentPageIndex = 0;
-    this.data.pageTranscriptions = {};
-    this.data.batchTranscriptions = [];
-    this.data.batchValidations = [];
-
-    this.data.validation = {
-      status: 'idle',
-      rules: [],
-      llmJudge: null,
-      summary: null,
-      timestamp: null,
-      customPrompt: '',
-      pipeline: null
-    };
-    this.data.corrections = [];
+    this._emit('regionsChanged', { regions: [] });
 
     // Update metadata
     this.data.meta.createdAt = new Date().toISOString();
@@ -286,27 +139,22 @@ class AppState extends EventTarget {
     this.setDocumentDimensions(width, height);
   }
 
-  // ============================================
-  // Multi-Page Management
-  // ============================================
-
   /**
    * Set multiple pages (from folder upload or METS-XML)
    * @param {Array} pages - Array of page objects
    */
   setPages(pages) {
+    Object.assign(this.data, documentData());
     this.data.pages = pages.map((page, index) => ({
       id: page.id || generateId(),
       filename: page.filename || `page-${index + 1}`,
+      mimeType: page.mimeType || 'image/jpeg',
       dataUrl: page.dataUrl || page.image,
       width: page.width || 0,
       height: page.height || 0,
       pageXml: page.pageXml || null,
       order: page.order || index + 1
     }));
-
-    this.data.currentPageIndex = 0;
-    this.data.pageTranscriptions = {};
 
     // Load first page
     if (this.data.pages.length > 0) {
@@ -337,19 +185,14 @@ class AppState extends EventTarget {
    * @param {number} index - 0-based page index
    */
   goToPage(index) {
-    if (index < 0 || index >= this.data.pages.length) return;
+    if (!Number.isInteger(index) || index < 0 || index >= this.data.pages.length) return;
     if (index === this.data.currentPageIndex) return;
 
     // Allow components to flush pending state (e.g. debounced textarea edits)
     // before we snapshot the current page. dispatchEvent is synchronous.
     this.dispatchEvent(new CustomEvent('beforePageChange'));
 
-    // Save current page transcription, description, and validation
-    this._saveCurrentPageTranscription();
-    this._saveCurrentPageDescription();
-    this._saveCurrentPageValidation();
-
-    // Load new page
+    this._saveCurrentPage();
     this._loadPage(index);
   }
 
@@ -396,86 +239,7 @@ class AppState extends EventTarget {
     if (!page) return;
 
     this.data.currentPageIndex = index;
-
-    // Update document info
-    this.data.document = {
-      id: page.id,
-      filename: page.filename,
-      mimeType: page.mimeType || 'image/jpeg',
-      dataUrl: page.dataUrl,
-      width: page.width,
-      height: page.height
-    };
-
-    // Update legacy image
-    this.data.image.url = page.dataUrl;
-    this.data.image.width = page.width;
-    this.data.image.height = page.height;
-
-    // Load page transcription if exists
-    const savedTranscription = this.data.pageTranscriptions[page.id];
-    if (savedTranscription) {
-      this.data.transcription = {
-        ...emptyTranscription(),
-        ...savedTranscription,
-        lines: this._segmentsToLines(savedTranscription.segments || [], savedTranscription.columns)
-      };
-      this.data.regions = savedTranscription.regions || [];
-    } else {
-      // Reset transcription for new page
-      this.data.transcription = emptyTranscription();
-      this.data.regions = [];
-    }
-
-    // Load validation for this page if exists
-    const savedValidation = this.data.batchValidations.find(v => v.pageIndex === index);
-    if (savedValidation?.success && savedValidation?.validation) {
-      const normalizedPipeline = this._normalizePipelineMetadata(savedValidation.validation.pipeline || null);
-      this.data.validation = {
-        status: 'complete',
-        rules: savedValidation.validation.rules || [],
-        llmJudge: savedValidation.validation.llmJudge
-          ? {
-            ...savedValidation.validation.llmJudge,
-            pipeline: normalizedPipeline
-          }
-          : null,
-        summary: savedValidation.validation.summary || null,
-        timestamp: savedValidation.validation.timestamp || null,
-        customPrompt: savedValidation.validation.customPrompt || '',
-        pipeline: normalizedPipeline
-      };
-    } else {
-      // Reset validation for page without results
-      this.data.validation = {
-        status: 'idle',
-        rules: [],
-        llmJudge: null,
-        summary: null,
-        timestamp: null,
-        customPrompt: '',
-        pipeline: null
-      };
-    }
-
-    // Load description for this page if exists
-    const savedDescription = this.data.pageDescriptions[page.id];
-    if (savedDescription) {
-      this.data.description = {
-        ...this.data.description,
-        ...savedDescription
-      };
-    } else {
-      // Reset description for new page
-      this.data.description = {
-        id: null,
-        provider: 'gemini',
-        model: '',
-        customPrompt: '',
-        raw: '',
-        timestamp: null
-      };
-    }
+    Object.assign(this.data, readPage(this.data, index));
 
     this._emit('pageChanged', {
       index,
@@ -493,102 +257,31 @@ class AppState extends EventTarget {
    * @param {object} transcription - Page text, source layout and viewer boxes
    */
   setPageTranscription(pageId, transcription) {
-    this.data.pageTranscriptions[pageId] = this._pageRecord(transcription, transcription.regions);
+    this.data.pageTranscriptions[pageId] = pageRecord(transcription);
     this._scheduleAutoSave();
   }
 
-  _pageRecord(transcription, regions) {
-    return {
-      segments: transcription.segments || [],
-      pageImage: transcription.pageImage || null,
-      pageRegions: transcription.pageRegions || [],
-      readingOrder: transcription.readingOrder || [],
-      columns: transcription.columns || [],
-      raw: transcription.raw || '',
-      provider: transcription.provider || '',
-      model: transcription.model || '',
-      regions: regions || []
-    };
-  }
-
-  /**
-   * Internal: Save current page transcription
-   */
-  _saveCurrentPageTranscription() {
-    const page = this.data.pages[this.data.currentPageIndex];
+  _saveCurrentPage() {
+    const page = this.getCurrentPage();
     if (!page) return;
 
-    const hasSegments = this.data.transcription.segments?.length > 0;
-    const hasRaw = this.data.transcription.raw?.trim().length > 0;
-    if (hasSegments || hasRaw) {
-      this.data.pageTranscriptions[page.id] = this._pageRecord(this.data.transcription, this.data.regions);
+    const { transcription, regions, description, validation, batchValidations, currentPageIndex } = this.data;
+    if (transcription.segments?.length || transcription.raw?.trim() || transcription.pageRegions?.length) {
+      this.data.pageTranscriptions[page.id] = pageRecord(transcription, regions);
     } else {
-      // Delete empty transcriptions to prevent stale data on page switch
       delete this.data.pageTranscriptions[page.id];
     }
+
+    // Clearing the description view leaves a saved description available.
+    if (description.raw?.trim()) this.data.pageDescriptions[page.id] = { ...description };
+
+    if (validation.status !== 'complete') return;
+    const { status: _status, ...results } = validation;
+    const entry = { pageId: page.id, pageIndex: currentPageIndex, success: true, validation: results };
+    const index = batchValidations.findIndex(v => belongsToPage(v, page.id, currentPageIndex));
+    if (index >= 0) batchValidations[index] = entry;
+    else batchValidations.push(entry);
   }
-
-  /**
-   * Internal: Save current page description to pageDescriptions
-   */
-  _saveCurrentPageDescription() {
-    const page = this.data.pages[this.data.currentPageIndex];
-    if (!page) return;
-
-    const hasRaw = this.data.description.raw?.trim().length > 0;
-    if (hasRaw) {
-      this.data.pageDescriptions[page.id] = {
-        id: this.data.description.id,
-        provider: this.data.description.provider,
-        model: this.data.description.model,
-        customPrompt: this.data.description.customPrompt,
-        raw: this.data.description.raw,
-        timestamp: this.data.description.timestamp
-      };
-    }
-    // Note: Unlike transcriptions, we do NOT delete existing pageDescriptions
-    // when description.raw is empty. The user may have cleared the current
-    // description view without intending to delete a previously saved one.
-  }
-
-  /**
-   * Internal: Save current page validation
-   */
-  _saveCurrentPageValidation() {
-    const currentIndex = this.data.currentPageIndex;
-    const page = this.data.pages[currentIndex];
-    if (!page) return;
-
-    // Only save if validation has results
-    if (this.data.validation.status !== 'complete') return;
-    if (!this.data.validation.rules?.length && !this.data.validation.llmJudge) return;
-
-    // Find existing entry or create new
-    const existingIndex = this.data.batchValidations.findIndex(v => v.pageIndex === currentIndex);
-    const validationEntry = {
-      pageId: page.id,
-      pageIndex: currentIndex,
-      success: true,
-      validation: {
-        rules: this.data.validation.rules,
-        llmJudge: this.data.validation.llmJudge,
-        summary: this.data.validation.summary,
-        timestamp: this.data.validation.timestamp,
-        customPrompt: this.data.validation.customPrompt,
-        pipeline: this.data.validation.pipeline
-      }
-    };
-
-    if (existingIndex >= 0) {
-      this.data.batchValidations[existingIndex] = validationEntry;
-    } else {
-      this.data.batchValidations.push(validationEntry);
-    }
-  }
-
-  // ============================================
-  // Selection & Zoom
-  // ============================================
 
   setSelection(lineNum) {
     this.data.ui.selectedLine = lineNum;
@@ -599,10 +292,6 @@ class AppState extends EventTarget {
     this.data.ui.zoom = Math.max(25, Math.min(400, level));
     this._emit('zoomChanged', { zoom: this.data.ui.zoom });
   }
-
-  // ============================================
-  // Transcription
-  // ============================================
 
   /**
    * Set transcription data from LLM response
@@ -615,7 +304,6 @@ class AppState extends EventTarget {
     const raw = data.raw || segments.map(s => s.text || '').join('\n') || '';
 
     this.data.transcription = {
-      ...this.data.transcription,
       id: generateId(),
       provider: data.provider || '',
       model: data.model || '',
@@ -625,7 +313,7 @@ class AppState extends EventTarget {
       pageRegions: data.pageRegions || [],
       readingOrder: data.readingOrder || [],
       columns,
-      lines: this._segmentsToLines(segments, columns)
+      lines: segmentsToLines(segments, columns)
     };
 
     this.data.meta.updatedAt = new Date().toISOString();
@@ -647,7 +335,13 @@ class AppState extends EventTarget {
     this.data.transcription.raw = text;
 
     if (syncSegments) {
-      this._syncTranscriptionSegmentsFromRaw(text);
+      const { transcription, regions } = this.data;
+      const previous = transcription.segments || [];
+      const { segments, origin } = reconcileLines(previous, (text || '').split('\n'));
+      transcription.segments = segments;
+      transcription.lines = segmentsToLines(segments, transcription.columns);
+      const shifted = reconcileRegions(regions, origin, previous.length);
+      if (shifted !== regions) this.setRegions(shifted);
     }
 
     this.data.meta.updatedAt = new Date().toISOString();
@@ -710,10 +404,6 @@ class AppState extends EventTarget {
     });
     this._scheduleAutoSave();
   }
-
-  // ============================================
-  // Description (Illuminated Initials Analysis)
-  // ============================================
 
   /**
    * Set description data from LLM response
@@ -788,10 +478,6 @@ class AppState extends EventTarget {
     return this.data.description;
   }
 
-  // ============================================
-  // Batch Operation Control
-  // ============================================
-
   /**
    * Start a batch operation
    * @param {string} operation - 'transcription' or 'validation'
@@ -853,10 +539,10 @@ class AppState extends EventTarget {
     const pageTranscription = this.data.pageTranscriptions[page.id];
     const hasTranscription = !!(pageTranscription?.segments?.length || pageTranscription?.raw);
 
-    const validation = this.data.batchValidations.find(v => v.pageIndex === pageIndex);
+    const validation = this.data.batchValidations.find(v => belongsToPage(v, page.id, pageIndex));
     const hasValidation = validation?.success ?? false;
 
-    const transcriptionResult = this.data.batchTranscriptions.find(t => t.pageIndex === pageIndex);
+    const transcriptionResult = this.data.batchTranscriptions.find(t => belongsToPage(t, page.id, pageIndex));
     const transcriptionError = transcriptionResult?.success === false;
 
     return { hasTranscription, hasValidation, transcriptionError };
@@ -913,149 +599,21 @@ class AppState extends EventTarget {
     this._emit('regionsChanged', { count: regions.length });
   }
 
-  _segmentsToLines(segments, sourceColumns = []) {
-    // Convert segments to markdown table lines
-    if (!segments.length) return [];
-
-    // Get columns or use default
-    const columns = sourceColumns.length > 0
-      ? sourceColumns
-      : [{ id: 'text', label: 'Text' }];
-
-    const lines = [];
-
-    // Header
-    lines.push('| ' + columns.map(c => c.label).join(' | ') + ' |');
-    lines.push('|' + columns.map(() => '---').join('|') + '|');
-
-    // Data rows
-    for (const seg of segments) {
-      if (seg.fields) {
-        const values = columns.map(c => seg.fields[c.id] || '');
-        lines.push('| ' + values.join(' | ') + ' |');
-      } else {
-        lines.push('| ' + seg.text + ' |');
-      }
-    }
-
-    return lines;
-  }
-
-  /**
-   * Rebuild transcription segments from raw text to keep exports in sync.
-   * Keeps non-text metadata where possible (id/confidence/polygon/baseline).
-   * @private
-   * @param {string} text
-   */
-  _syncTranscriptionSegmentsFromRaw(text) {
-    const rawLines = (text || '').split('\n');
-    const previousSegments = this.data.transcription.segments || [];
-    const origin = alignLines(previousSegments.map(seg => seg.text || ''), rawLines);
-
-    this.data.transcription.segments = rawLines.map((lineText, index) => {
-      const previous = previousSegments[origin[index]] || {};
-      const next = {
-        lineNumber: index + 1,
-        text: lineText
-      };
-
-      if (previous.id) next.id = previous.id;
-      if (previous.regionId) next.regionId = previous.regionId;
-      if (previous.assignedRegionId) next.assignedRegionId = previous.assignedRegionId;
-      if ('conf' in previous) next.conf = previous.conf;
-      if (previous.confidence) next.confidence = previous.confidence;
-      if (previous.polygon) next.polygon = previous.polygon;
-      if (previous.baseline) next.baseline = previous.baseline;
-
-      return next;
-    });
-
-    const { segments, columns } = this.data.transcription;
-    this.data.transcription.lines = this._segmentsToLines(segments, columns);
-
-    // Viewer regions are keyed by line number and must follow their line, not its old position
-    const shifted = origin.length !== previousSegments.length || origin.some((from, to) => from !== to);
-    if (shifted && this.data.regions.length > 0) {
-      const regionByLine = new Map(this.data.regions.map(region => [region.line, region]));
-      const regions = [];
-      origin.forEach((from, to) => {
-        const region = from >= 0 ? regionByLine.get(from + 1) : null;
-        if (region) regions.push({ ...region, line: to + 1 });
-      });
-      this.setRegions(regions);
-    }
-  }
-
-  /**
-   * Normalize pipeline metadata into canonical object schema.
-   * Supports legacy string schema for backward compatibility.
-   * @private
-   * @param {object|null} pipeline
-   * @returns {object|null}
-   */
-  _normalizePipelineMetadata(pipeline) {
-    if (!pipeline || typeof pipeline !== 'object') return null;
-
-    const normalizeStage = (stage) => {
-      if (typeof stage === 'string') {
-        return { status: stage };
-      }
-      if (stage && typeof stage === 'object' && typeof stage.status === 'string') {
-        const normalized = { status: stage.status };
-        if (typeof stage.duration === 'number' && Number.isFinite(stage.duration)) {
-          normalized.duration = stage.duration;
-        }
-        if (typeof stage.reason === 'string' && stage.reason.trim()) {
-          normalized.reason = stage.reason;
-        }
-        return normalized;
-      }
-      return { status: 'skipped' };
-    };
-
-    const normalized = {
-      stage2: normalizeStage(pipeline.stage2),
-      stage3: normalizeStage(pipeline.stage3)
-    };
-    if (typeof pipeline.duration === 'number' && Number.isFinite(pipeline.duration)) {
-      normalized.duration = pipeline.duration;
-    }
-    return normalized;
-  }
-
-  // ============================================
-  // Validation
-  // ============================================
-
   setValidationStatus(status, message = '') {
     this.data.validation.status = status;
     this._emit('validationStatusChanged', { status, message });
   }
 
   setValidationResults(results) {
-    const normalizedPipeline = this._normalizePipelineMetadata(results.llmJudge?.pipeline || null);
-    const normalizedLlmJudge = results.llmJudge
-      ? {
-        ...results.llmJudge,
-        pipeline: normalizedPipeline
-      }
-      : null;
-
-    this.data.validation.rules = results.rules || [];
-    this.data.validation.llmJudge = normalizedLlmJudge;
-    this.data.validation.summary = results.summary || null;
-    this.data.validation.timestamp = results.timestamp || new Date().toISOString();
-    this.data.validation.customPrompt = results.customPrompt || this.data.validation.customPrompt || '';
-    this.data.validation.pipeline = normalizedPipeline;
-    this.data.validation.status = 'complete';
+    Object.assign(this.data.validation, validationData({
+      ...results,
+      timestamp: results.timestamp || new Date().toISOString(),
+      customPrompt: results.customPrompt || this.data.validation.customPrompt
+    }));
     this.data.meta.updatedAt = new Date().toISOString();
     this._emit('validationComplete', results);
     this._scheduleAutoSave();
   }
-
-  // ============================================
-  // UI State
-  // ============================================
 
   setLoading(isLoading, message = '') {
     this.data.ui.isLoading = isLoading;
@@ -1095,18 +653,10 @@ class AppState extends EventTarget {
     this._emit('toastRequested', { message, type, duration });
   }
 
-  // ============================================
-  // Thinking (LLM Reasoning Display)
-  // ============================================
-
   emitThinkingStart(detail) { this._emit('thinkingStart', detail); }
   emitThinkingChunk(detail) { this._emit('thinkingChunk', detail); }
   emitThinkingComplete(detail) { this._emit('thinkingComplete', detail); }
   emitThinkingError(detail) { this._emit('thinkingError', detail); }
-
-  // ============================================
-  // Project Management
-  // ============================================
 
   async deleteProject(id) {
     await storage.deleteProject(id);
@@ -1141,10 +691,6 @@ class AppState extends EventTarget {
     return project;
   }
 
-  // ============================================
-  // Session Management (async -- IndexedDB)
-  // ============================================
-
   _scheduleAutoSave() {
     const settings = storage.loadSettings();
     if (!settings.autoSave) return;
@@ -1178,36 +724,13 @@ class AppState extends EventTarget {
   async _saveSession(unloading = false) {
     // Save current page data before session save, also without a project,
     // because the ZIP export reads the pages from memory
-    this._saveCurrentPageTranscription();
-    this._saveCurrentPageDescription();
-    this._saveCurrentPageValidation();
+    this._saveCurrentPage();
 
     const projectId = this.data.project.id;
     if (!projectId) return;
 
-    // Session data -- images are stored separately in IDB images store
-    const { dataUrl: _docImg, ...documentWithoutImage } = this.data.document;
-    const pagesWithoutImages = this.data.pages.map(({ dataUrl: _pageImg, ...rest }) => rest);
-
     try {
-      await storage.saveSession(projectId, {
-        document: documentWithoutImage,
-        transcription: this.data.transcription,
-        description: this.data.description,
-        pageDescriptions: this.data.pageDescriptions,
-        batchDescriptions: this.data.batchDescriptions,
-        validation: this.data.validation,
-        corrections: this.data.corrections,
-        regions: this.data.regions,
-        context: this.data.context || null,
-        meta: this.data.meta,
-        pages: pagesWithoutImages,
-        currentPageIndex: this.data.currentPageIndex,
-        pageTranscriptions: this.data.pageTranscriptions,
-        batchTranscriptions: this.data.batchTranscriptions,
-        batchValidations: this.data.batchValidations
-      }, unloading);
-
+      await storage.saveSession(projectId, sessionRecord(this.data), unloading);
       this._emit('sessionSaved');
     } catch (error) {
       console.error('[State] Save session failed:', error.message);
@@ -1228,55 +751,9 @@ class AppState extends EventTarget {
 
     const images = await storage.loadAllImages(projectId);
 
-    // Older sessions omit fields. Merge them into fresh defaults only after
-    // all reads succeed, so an unavailable project leaves the current one intact.
-    this._resetState();
-    this.data.project = { id: project.id, name: project.name };
+    // Do not discard the current editor until every read and conversion succeeds.
+    this._resetState(restoreSessionData(project, session, images));
     storage.setActiveProjectId(projectId);
-
-    if (session) {
-      // Restore data
-      if (session.document) this.data.document = { ...this.data.document, ...session.document };
-      if (session.transcription) Object.assign(this.data.transcription, session.transcription);
-      if (session.description) Object.assign(this.data.description, session.description);
-      if (session.validation) Object.assign(this.data.validation, session.validation);
-      if (session.corrections) this.data.corrections = session.corrections;
-      if (session.regions) this.data.regions = session.regions;
-      if (session.context !== undefined) this.data.context = session.context;
-      if (session.meta) this.data.meta = session.meta;
-
-      // Restore multi-page data
-      if (session.pages) this.data.pages = session.pages;
-      if (session.currentPageIndex !== undefined) this.data.currentPageIndex = session.currentPageIndex;
-      if (session.pageTranscriptions) this.data.pageTranscriptions = session.pageTranscriptions;
-      if (session.pageDescriptions) this.data.pageDescriptions = session.pageDescriptions;
-      if (session.batchTranscriptions) this.data.batchTranscriptions = session.batchTranscriptions;
-      if (session.batchDescriptions) this.data.batchDescriptions = session.batchDescriptions;
-      if (session.batchValidations) this.data.batchValidations = session.batchValidations;
-    }
-
-    this.data.transcriptionRulesMarkdown = migrateTranscriptionRules(project.rules?.transcription).markdown;
-
-    // Restore images from IDB
-    if (Object.keys(images).length > 0) {
-      // Restore single-doc image
-      if (this.data.document.id && images[this.data.document.id]) {
-        this.data.document.dataUrl = images[this.data.document.id];
-        this.data.image.url = this.data.document.dataUrl;
-      }
-      // Restore page images
-      for (const page of this.data.pages) {
-        if (images[page.id]) {
-          page.dataUrl = images[page.id];
-        }
-      }
-      // If on a specific page, update current doc/image
-      const currentPage = this.data.pages[this.data.currentPageIndex];
-      if (currentPage?.dataUrl) {
-        this.data.document.dataUrl = currentPage.dataUrl;
-        this.data.image.url = currentPage.dataUrl;
-      }
-    }
 
     this._emit('projectChanged', { id: project.id, name: project.name });
     this._emit('sessionRestored', { projectId });
@@ -1314,43 +791,9 @@ class AppState extends EventTarget {
     await this._saveSession();
   }
 
-  async clearSession() {
-    const projectId = this.data.project.id;
-    if (projectId) {
-      await storage.clearSession(projectId);
-    }
-    this._emit('sessionCleared');
-  }
-
-  // ============================================
-  // Event Emission
-  // ============================================
-
   _emit(eventName, detail = {}) {
     this.dispatchEvent(new CustomEvent(eventName, { detail }));
   }
-}
-
-// Export singleton instance
-/**
- * Migrate old structured transcription rules to the Markdown format.
- * Old format: { scriptType, language, period, paleographicHints, specialCharacters }
- * New format: { markdown: string }
- * @param {object|null|undefined} transcription
- * @returns {{ markdown: string }}
- */
-export function migrateTranscriptionRules(transcription) {
-  if (typeof transcription?.markdown === 'string') return transcription;
-  if (transcription && typeof transcription === 'object') {
-    const parts = [];
-    if (transcription.scriptType) parts.push(`## Script Type\n${transcription.scriptType}`);
-    if (transcription.language) parts.push(`## Language\n${transcription.language}`);
-    if (transcription.period) parts.push(`## Period\n${transcription.period}`);
-    if (transcription.paleographicHints) parts.push(`## Paleographic Hints\n${transcription.paleographicHints}`);
-    if (transcription.specialCharacters) parts.push(`## Special Characters\n${transcription.specialCharacters}`);
-    return { markdown: parts.join('\n\n') };
-  }
-  return { markdown: '' };
 }
 
 export const appState = new AppState();

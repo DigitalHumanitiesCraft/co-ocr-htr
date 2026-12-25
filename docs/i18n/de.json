@@ -276,7 +276,7 @@
       "assignId": "XML-Kennung „{id}“",
       "assignAuto": "Automatisch ({region})",
       "assignError": "Die Zuordnung konnte nicht gespeichert werden. Prüfen Sie die Seite und Ihren lokalen Speicher.",
-      "includeMetadata": "Metadaten einschließen (Zeitstempel, Anbieter, Modell)",
+      "includeMetadata": "Metadaten einschließen (Zeitstempel, Anbieter, Modell, eigene Prompts)",
       "scope": "Umfang",
       "currentPage": "Aktuelle Seite",
       "allPagesZip": "Alle Seiten (ZIP)",

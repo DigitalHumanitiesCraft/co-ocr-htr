@@ -1,22 +1,8 @@
-/**
- * Tests for LLM streaming parsers
- *
- * Tests the streaming parse logic for:
- * - Gemini SSE (_parseGeminiSSE)
- * - Anthropic SSE (_parseAnthropicSSE)
- * - Ollama NDJSON with <think> tags (_parseOllamaStream, _processOllamaToken)
- *
- * Uses ReadableStream to simulate server-sent event responses.
- */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-
-let llmService;
-
-beforeEach(async () => {
-    vi.resetModules();
-    const { llmService: svc } = await import('../js/services/llm.js');
-    llmService = svc;
-});
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { llmService, LLMService } from '../js/services/llm.js';
+import {
+    parseGeminiSSE, parseAnthropicSSE, parseOllamaStream, processOllamaToken, partialTagMatch
+} from '../js/services/llm-streams.js';
 
 /**
  * Helper: create a ReadableStream from an array of string chunks
@@ -36,11 +22,7 @@ function createStream(chunks) {
     });
 }
 
-// ============================================
-// Gemini SSE Parser Tests
-// ============================================
-
-describe('Gemini SSE Parser (_parseGeminiSSE)', () => {
+describe('Gemini SSE Parser (parseGeminiSSE)', () => {
     it('should extract text parts and ignore thinking parts', async () => {
         const sseData = [
             'data: {"candidates":[{"content":{"parts":[{"thought":true,"text":"Let me analyze..."}]}}]}\n\n',
@@ -51,7 +33,7 @@ describe('Gemini SSE Parser (_parseGeminiSSE)', () => {
 
         const thinkingChunks = [];
         const stream = createStream(sseData);
-        const result = await llmService._parseGeminiSSE(stream, (text) => thinkingChunks.push(text));
+        const result = await parseGeminiSSE(stream, (text) => thinkingChunks.push(text));
 
         expect(result).toBe('Line 1: Hallo Welt\nLine 2: Guten Tag');
         expect(thinkingChunks).toEqual(['Let me analyze...', 'The text appears to be...']);
@@ -64,7 +46,7 @@ describe('Gemini SSE Parser (_parseGeminiSSE)', () => {
 
         const thinkingChunks = [];
         const stream = createStream(sseData);
-        const result = await llmService._parseGeminiSSE(stream, (text) => thinkingChunks.push(text));
+        const result = await parseGeminiSSE(stream, (text) => thinkingChunks.push(text));
 
         expect(result).toBe('response');
         expect(thinkingChunks).toEqual(['thinking']);
@@ -77,7 +59,7 @@ describe('Gemini SSE Parser (_parseGeminiSSE)', () => {
         ];
 
         const stream = createStream(sseData);
-        const result = await llmService._parseGeminiSSE(stream, undefined);
+        const result = await parseGeminiSSE(stream, undefined);
 
         expect(result).toBe('Hello');
     });
@@ -90,14 +72,14 @@ describe('Gemini SSE Parser (_parseGeminiSSE)', () => {
         ];
 
         const stream = createStream(sseData);
-        const result = await llmService._parseGeminiSSE(stream, undefined);
+        const result = await parseGeminiSSE(stream, undefined);
 
         expect(result).toBe('Good text');
     });
 
     it('should handle empty stream', async () => {
         const stream = createStream([]);
-        const result = await llmService._parseGeminiSSE(stream, undefined);
+        const result = await parseGeminiSSE(stream, undefined);
 
         expect(result).toBe('');
     });
@@ -109,7 +91,7 @@ describe('Gemini SSE Parser (_parseGeminiSSE)', () => {
         ];
 
         const stream = createStream(sseData);
-        const result = await llmService._parseGeminiSSE(stream, undefined);
+        const result = await parseGeminiSSE(stream, undefined);
 
         expect(result).toBe('response');
     });
@@ -122,17 +104,13 @@ describe('Gemini SSE Parser (_parseGeminiSSE)', () => {
         ];
 
         const stream = createStream(sseData);
-        const result = await llmService._parseGeminiSSE(stream, undefined);
+        const result = await parseGeminiSSE(stream, undefined);
 
         expect(result).toBe('Hello World');
     });
 });
 
-// ============================================
-// Anthropic SSE Parser Tests
-// ============================================
-
-describe('Anthropic SSE Parser (_parseAnthropicSSE)', () => {
+describe('Anthropic SSE Parser (parseAnthropicSSE)', () => {
     it('should extract thinking_delta and text_delta', async () => {
         const sseData = [
             'data: {"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"Analyzing the text..."}}\n\n',
@@ -143,7 +121,7 @@ describe('Anthropic SSE Parser (_parseAnthropicSSE)', () => {
 
         const thinkingChunks = [];
         const stream = createStream(sseData);
-        const result = await llmService._parseAnthropicSSE(stream, (text) => thinkingChunks.push(text));
+        const result = await parseAnthropicSSE(stream, (text) => thinkingChunks.push(text));
 
         expect(result).toBe('The transcription looks correct.');
         expect(thinkingChunks).toEqual(['Analyzing the text...', 'I see several patterns...']);
@@ -159,7 +137,7 @@ describe('Anthropic SSE Parser (_parseAnthropicSSE)', () => {
 
         const thinkingChunks = [];
         const stream = createStream(sseData);
-        const result = await llmService._parseAnthropicSSE(stream, (text) => thinkingChunks.push(text));
+        const result = await parseAnthropicSSE(stream, (text) => thinkingChunks.push(text));
 
         expect(result).toBe('Result');
         expect(thinkingChunks).toEqual([]);
@@ -167,7 +145,7 @@ describe('Anthropic SSE Parser (_parseAnthropicSSE)', () => {
 
     it('should handle empty stream', async () => {
         const stream = createStream([]);
-        const result = await llmService._parseAnthropicSSE(stream, undefined);
+        const result = await parseAnthropicSSE(stream, undefined);
 
         expect(result).toBe('');
     });
@@ -180,17 +158,13 @@ describe('Anthropic SSE Parser (_parseAnthropicSSE)', () => {
         ];
 
         const stream = createStream(sseData);
-        const result = await llmService._parseAnthropicSSE(stream, undefined);
+        const result = await parseAnthropicSSE(stream, undefined);
 
         expect(result).toBe('Good result');
     });
 });
 
-// ============================================
-// Ollama Token Processor Tests (_processOllamaToken)
-// ============================================
-
-describe('Ollama Think Tag Processor (_processOllamaToken)', () => {
+describe('Ollama Think Tag Processor (processOllamaToken)', () => {
     it('should extract text inside <think> tags as thinking', () => {
         const thinkingChunks = [];
         const callback = (text) => thinkingChunks.push(text);
@@ -198,7 +172,7 @@ describe('Ollama Think Tag Processor (_processOllamaToken)', () => {
         const state = { insideThink: false, tagBuffer: '' };
 
         // Token containing full think block
-        const result = llmService._processOllamaToken(
+        const result = processOllamaToken(
             '<think>reasoning here</think>actual response',
             state.insideThink, state.tagBuffer, callback
         );
@@ -213,7 +187,7 @@ describe('Ollama Think Tag Processor (_processOllamaToken)', () => {
         const callback = (text) => thinkingChunks.push(text);
 
         // Token 1: opening tag
-        let result = llmService._processOllamaToken(
+        let result = processOllamaToken(
             '<think>first part',
             false, '', callback
         );
@@ -221,14 +195,14 @@ describe('Ollama Think Tag Processor (_processOllamaToken)', () => {
         expect(result.text).toBe('');
 
         // Token 2: more thinking
-        result = llmService._processOllamaToken(
+        result = processOllamaToken(
             ' more thinking',
             result.insideThink, result.tagBuffer, callback
         );
         expect(result.insideThink).toBe(true);
 
         // Token 3: close tag + response
-        result = llmService._processOllamaToken(
+        result = processOllamaToken(
             '</think>response text',
             result.insideThink, result.tagBuffer, callback
         );
@@ -242,7 +216,7 @@ describe('Ollama Think Tag Processor (_processOllamaToken)', () => {
         const thinkingChunks = [];
         const callback = (text) => thinkingChunks.push(text);
 
-        const result = llmService._processOllamaToken(
+        const result = processOllamaToken(
             '<think>first</think>text1<think>second</think>text2',
             false, '', callback
         );
@@ -257,7 +231,7 @@ describe('Ollama Think Tag Processor (_processOllamaToken)', () => {
         const thinkingChunks = [];
         const callback = (text) => thinkingChunks.push(text);
 
-        const result = llmService._processOllamaToken(
+        const result = processOllamaToken(
             'regular text without thinking',
             false, '', callback
         );
@@ -268,7 +242,7 @@ describe('Ollama Think Tag Processor (_processOllamaToken)', () => {
     });
 
     it('should handle empty token', () => {
-        const result = llmService._processOllamaToken(
+        const result = processOllamaToken(
             '', false, '', undefined
         );
 
@@ -277,7 +251,7 @@ describe('Ollama Think Tag Processor (_processOllamaToken)', () => {
     });
 
     it('should handle thinking without callback', () => {
-        const result = llmService._processOllamaToken(
+        const result = processOllamaToken(
             '<think>ignored</think>response',
             false, '', undefined
         );
@@ -287,37 +261,29 @@ describe('Ollama Think Tag Processor (_processOllamaToken)', () => {
     });
 });
 
-// ============================================
-// Ollama Partial Tag Match Tests
-// ============================================
-
-describe('Ollama Partial Tag Match (_partialTagMatch)', () => {
+describe('Ollama Partial Tag Match (partialTagMatch)', () => {
     it('should detect partial <think> at end of text', () => {
-        expect(llmService._partialTagMatch('some text<thi', '<think>')).toBe(4); // '<thi'
-        expect(llmService._partialTagMatch('text<', '<think>')).toBe(1); // '<'
-        expect(llmService._partialTagMatch('text<think', '<think>')).toBe(6); // '<think'
+        expect(partialTagMatch('some text<thi', '<think>')).toBe(4); // '<thi'
+        expect(partialTagMatch('text<', '<think>')).toBe(1); // '<'
+        expect(partialTagMatch('text<think', '<think>')).toBe(6); // '<think'
     });
 
     it('should detect partial </think> at end of text', () => {
-        expect(llmService._partialTagMatch('content</thi', '</think>')).toBe(5); // '</thi'
-        expect(llmService._partialTagMatch('content</', '</think>')).toBe(2); // '</'
+        expect(partialTagMatch('content</thi', '</think>')).toBe(5); // '</thi'
+        expect(partialTagMatch('content</', '</think>')).toBe(2); // '</'
     });
 
     it('should return 0 for no partial match', () => {
-        expect(llmService._partialTagMatch('no match here', '<think>')).toBe(0);
-        expect(llmService._partialTagMatch('abc', '</think>')).toBe(0);
+        expect(partialTagMatch('no match here', '<think>')).toBe(0);
+        expect(partialTagMatch('abc', '</think>')).toBe(0);
     });
 
     it('should return 0 for empty text', () => {
-        expect(llmService._partialTagMatch('', '<think>')).toBe(0);
+        expect(partialTagMatch('', '<think>')).toBe(0);
     });
 });
 
-// ============================================
-// Ollama Full Stream Parser Tests
-// ============================================
-
-describe('Ollama Stream Parser (_parseOllamaStream)', () => {
+describe('Ollama Stream Parser (parseOllamaStream)', () => {
     it('should parse NDJSON generate endpoint with think tags', async () => {
         const ndjson = [
             '{"response":"<think>"}\n',
@@ -330,7 +296,7 @@ describe('Ollama Stream Parser (_parseOllamaStream)', () => {
 
         const thinkingChunks = [];
         const stream = createStream(ndjson);
-        const result = await llmService._parseOllamaStream(stream, false, (text) => thinkingChunks.push(text));
+        const result = await parseOllamaStream(stream, false, (text) => thinkingChunks.push(text));
 
         expect(result).toBe('The answer is here');
         expect(thinkingChunks.join('')).toContain('analyzing');
@@ -344,7 +310,7 @@ describe('Ollama Stream Parser (_parseOllamaStream)', () => {
         ];
 
         const stream = createStream(ndjson);
-        const result = await llmService._parseOllamaStream(stream, true, undefined);
+        const result = await parseOllamaStream(stream, true, undefined);
 
         expect(result).toBe('Hello World');
     });
@@ -357,14 +323,14 @@ describe('Ollama Stream Parser (_parseOllamaStream)', () => {
         ];
 
         const stream = createStream(ndjson);
-        const result = await llmService._parseOllamaStream(stream, false, undefined);
+        const result = await parseOllamaStream(stream, false, undefined);
 
         expect(result).toBe('Just regular text');
     });
 
     it('should handle empty stream', async () => {
         const stream = createStream([]);
-        const result = await llmService._parseOllamaStream(stream, false, undefined);
+        const result = await parseOllamaStream(stream, false, undefined);
 
         expect(result).toBe('');
     });
@@ -377,7 +343,7 @@ describe('Ollama Stream Parser (_parseOllamaStream)', () => {
         ];
 
         const stream = createStream(ndjson);
-        const result = await llmService._parseOllamaStream(stream, false, undefined);
+        const result = await parseOllamaStream(stream, false, undefined);
 
         expect(result).toBe('good text');
     });
@@ -389,37 +355,92 @@ describe('Gemini SSE MAX_TOKENS guard', () => {
             'data: {"candidates":[{"content":{"parts":[{"thought":true,"text":"reasoning only"}]},"finishReason":"MAX_TOKENS"}]}\n\n'
         ];
         const stream = createStream(sse);
-        await expect(llmService._parseGeminiSSE(stream, () => {}))
+        await expect(parseGeminiSSE(stream, () => {}))
             .rejects.toThrow(/maxOutputTokens/);
     });
 });
 
-// ============================================
-// _supportsThinking Tests
-// ============================================
-
-describe('_supportsThinking', () => {
+describe('supportsThinking', () => {
     it('should return true for gemini', () => {
-        expect(llmService._supportsThinking('gemini')).toBe(true);
+        expect(llmService.supportsThinking('gemini')).toBe(true);
     });
 
     it('should return true for anthropic', () => {
-        expect(llmService._supportsThinking('anthropic')).toBe(true);
+        expect(llmService.supportsThinking('anthropic')).toBe(true);
     });
 
     it('should return true for ollama', () => {
-        expect(llmService._supportsThinking('ollama')).toBe(true);
+        expect(llmService.supportsThinking('ollama')).toBe(true);
     });
 
     it('should return false for openai', () => {
-        expect(llmService._supportsThinking('openai')).toBe(false);
+        expect(llmService.supportsThinking('openai')).toBe(false);
     });
 
     it('should return false for mistral', () => {
-        expect(llmService._supportsThinking('mistral')).toBe(false);
+        expect(llmService.supportsThinking('mistral')).toBe(false);
     });
 
     it('should return false for unknown provider', () => {
-        expect(llmService._supportsThinking('unknown')).toBe(false);
+        expect(llmService.supportsThinking('unknown')).toBe(false);
+    });
+});
+
+describe('Stream record boundaries', () => {
+    it('decodes UTF-8 bytes split within a character and keeps the final unterminated SSE line', async () => {
+        const bytes = new TextEncoder().encode('data:{"candidates":[{"content":{"parts":[{"text":"Grüße"}]}}]}');
+        const split = bytes.indexOf(0xc3) + 1;
+        const body = new ReadableStream({
+            start(controller) {
+                controller.enqueue(bytes.slice(0, split));
+                controller.enqueue(bytes.slice(split));
+                controller.close();
+            }
+        });
+        expect(await parseGeminiSSE(body, undefined)).toBe('Grüße');
+        expect(body.locked).toBe(false);
+    });
+
+    it('keeps final NDJSON content and excludes partial reasoning tags', async () => {
+        const stream = createStream(['{"response":"Text<think>rest</thi"}']);
+        expect(await parseOllamaStream(stream, false, undefined)).toBe('Text');
+    });
+
+    it('rejects partial text if the provider reports an error after the first token', async () => {
+        const stream = createStream([
+            'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"start"}}\n',
+            'data: {"type":"error","error":{"message":"overloaded"}}\n'
+        ]);
+        await expect(parseAnthropicSSE(stream, undefined)).rejects.toThrow('overloaded');
+        expect(stream.locked).toBe(false);
+    });
+});
+
+describe('Stream retry boundaries', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('does not retry HTTP errors on the local vision endpoint', async () => {
+        const service = new LLMService();
+        service.setProvider('ollama');
+        const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+            Response.json({ error: 'slow down' }, { status: 429 })
+        );
+        await expect(service.transcribe('image', { stream: true })).rejects.toMatchObject({ type: 'rate_limit' });
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(request.mock.calls[0][0]).toBe('http://localhost:11434/api/chat');
+    });
+
+    it('honors cancellation during fallback even with a separate caller signal', async () => {
+        const service = new LLMService();
+        service.setApiKey('gemini', 'test-key');
+        const request = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Stream interrupted'));
+        await expect(service.transcribe('image', {
+            stream: true,
+            signal: new AbortController().signal,
+            onStreamError: () => service.cancelRequests()
+        })).rejects.toMatchObject({ type: 'cancelled' });
+        expect(request).toHaveBeenCalledTimes(1);
     });
 });

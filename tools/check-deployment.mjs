@@ -1,12 +1,14 @@
 // Run with Node alone. Pass a built site directory to check the artifact too.
+import { APP_VERSION } from '../docs/js/utils/constants.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const docs = fileURLToPath(new URL('../docs/', import.meta.url));
+assert.equal(APP_VERSION, JSON.parse(readFileSync(join(docs, 'package.json'), 'utf8')).version, 'Export version must match package.json');
 const publicFiles = [
     'index.html', 'help.html', 'about.html', 'manifest.json', 'favicon.svg', 'sw.js',
     'config/instance.json', 'js/main.js', 'i18n/de.json', 'css/styles.css',

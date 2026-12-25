@@ -11,13 +11,9 @@ vi.mock('../js/services/storage.js', () => ({
     saveSettings: vi.fn()
   }
 }));
-vi.mock('../js/components/dialogs.js', () => ({
-  dialogManager: { showToast: vi.fn() }
-}));
 
 import { appState } from '../js/state.js';
-import { dialogManager } from '../js/components/dialogs.js';
-import { importPageXML } from '../js/services/parsers/page-xml.js';
+import { importPageXML } from '../js/services/page-import.js';
 
 const xml = (image) => `<?xml version="1.0" encoding="UTF-8"?>
 <PcGts xmlns="http://schema.primaresearch.org/PAGE/gts/pagecontent/2019-07-15">
@@ -29,11 +25,12 @@ const xml = (image) => `<?xml version="1.0" encoding="UTF-8"?>
   </Page>
 </PcGts>`;
 
-const toastTypes = () => vi.mocked(dialogManager.showToast).mock.calls.map(([, type]) => type);
+const toastTypes = () => vi.mocked(appState.showToast).mock.calls.map(([, type]) => type);
 
 describe('importPageXML', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(appState, 'showToast');
     appState.setDocument(new File([], 'brief.jpg', { type: 'image/jpeg' }), '');
   });
 

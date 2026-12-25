@@ -282,7 +282,7 @@ class DescriptionManager {
         this.setLoading(true);
 
         // Check thinking support before try/catch so it's available in catch block
-        const supportsThinking = FEATURE_FLAGS.thinkingPanel && llmService._supportsThinking('gemini');
+        const supportsThinking = FEATURE_FLAGS.thinkingPanel && llmService.supportsThinking('gemini');
 
         try {
             // Get image as base64

@@ -8,7 +8,7 @@
 import { appState } from '../state.js';
 import { dialogManager } from './dialogs.js';
 import { t } from '../services/i18n.js';
-import { importPageXML } from '../services/parsers/page-xml.js';
+import { importPageXML } from '../services/page-import.js';
 import { metsXMLParser } from '../services/parsers/mets-xml.js';
 import { getById, select, hide } from '../utils/dom.js';
 import { MAX_FILE_SIZE, MAX_FILE_SIZE_MB } from '../utils/constants.js';

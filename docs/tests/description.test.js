@@ -482,7 +482,7 @@ describe('Description Feature', () => {
         corrections: []
       };
 
-      const json = exportService.exportJson(state, false, false);
+      const json = exportService.exportJson(state, false, true);
       const parsed = JSON.parse(json);
 
       expect(parsed.description).toBeTruthy();
@@ -519,7 +519,7 @@ describe('Description Feature', () => {
         validation: null
       };
 
-      const md = exportService.exportMarkdown(state, false);
+      const md = exportService.exportMarkdown(state, false, true);
 
       expect(md).toContain('## Image Description');
       expect(md).toContain('gemini-3-pro-preview');

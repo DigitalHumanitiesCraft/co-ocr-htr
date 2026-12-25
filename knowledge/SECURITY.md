@@ -7,6 +7,7 @@ Open the synthetic demo or import a local image and PAGE-XML to compare, correct
 | Action | Information sent |
 |---|---|
 | Open an external IIIF document | The browser requests the manifest and image resources from their hosts. |
+| Test a connection or refresh available models | The [connection service](../docs/js/services/provider-connection.js) requests a model list for Gemini or Ollama. OpenAI and Anthropic receive a short test message and Mistral receives a small test image. These requests can incur charges. |
 | Transcribe an image | The configured recognition endpoint receives page content. Prompt-based recognition can include document context and project rules. |
 | Request an image description | The description adapter uses Gemini even if another provider handles transcription. It sends the image and the description prompt. |
 | Run local validation rules | The rule engine processes the transcription in the browser. |
@@ -28,7 +29,9 @@ To remove persisted keys, choose Settings and then Delete Saved API Keys. Close 
 
 IndexedDB can contain images, project rules, text, provider replies and document descriptions. A session interrupted during saving can leave a recovery copy in localStorage. Custom prompts can also persist there. Keep independent copies of source files and corrected downloads before clearing site data or changing browser profiles.
 
-Inspect exports before sharing. JSON and Markdown can contain descriptions and prompts. Validation data can include a copy of the provider response. File names and text may identify people even when metadata export is disabled. The [service worker](../docs/sw.js) caches listed application assets and the demo. Project data and provider requests stay outside this cache.
+Inspect individual downloads and ZIP contents before sharing. JSON and Markdown include available image descriptions even when metadata is disabled. The dialog initially includes validation results, which can expose a raw provider reply in JSON. Enabling metadata can add [custom prompts](DATA-SCHEMA.md#export-formats). File names and text may identify people regardless of the settings.
+
+The [service worker](../docs/sw.js) caches listed application assets and the demo. Project data and provider requests stay outside this cache.
 
 ## Untrusted content
 

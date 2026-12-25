@@ -162,8 +162,8 @@ describe('ExportService', () => {
       expect(result.content).toContain('# test-document.jpg');
     });
 
-    it('should include provider info', () => {
-      const result = service.export('md');
+    it('should include provider info on request', () => {
+      const result = service.export('md', { includeMetadata: true });
       expect(result.content).toContain('gemini');
     });
 
@@ -238,11 +238,25 @@ describe('ExportService', () => {
       expect(result.content).toContain('<Unicode>First line of text</Unicode>');
     });
 
-    it('should include confidence values', () => {
+    it('only writes numeric confidence supplied by the source', () => {
+      mockState.transcription.segments[0].conf = 0;
+      mockState.transcription.segments[1].conf = 0.821;
       const result = service.export('xml');
-      expect(result.content).toContain('conf="0.95"'); // certain
-      expect(result.content).toContain('conf="0.75"'); // likely
-      expect(result.content).toContain('conf="0.5"');  // uncertain
+      const doc = new DOMParser().parseFromString(result.content, 'application/xml');
+      expect([...doc.querySelectorAll('TextLine TextEquiv')].map(el => el.getAttribute('conf')))
+        .toEqual(['0', '0.821', null]);
+    });
+
+    it('keeps geometry but drops confidence if the editor changed an imported reading', () => {
+      const polygon = '50,150 950,150 950,270 50,270';
+      const original = { id: 'l1', text: 'SEEO LEDGER', polygon, conf: 0.77, confidence: 'likely' };
+      mockState.transcription = { raw: 'SEED LEDGER', segments: [original] };
+      const [segment] = JSON.parse(service.export('json').content).transcription.segments;
+      expect(segment).toMatchObject({ text: 'SEED LEDGER', id: 'l1', polygon });
+      expect(segment.conf).toBeUndefined();
+      expect(segment.confidence).toBeUndefined();
+      expect(service.export('xml').content).not.toContain(' conf=');
+      expect(original.conf).toBe(0.77);
     });
 
     it('should write imported polygons and no invented Coords for lines without geometry', () => {
@@ -349,20 +363,6 @@ describe('ExportService', () => {
     });
   });
 
-  describe('Confidence Mapping', () => {
-    it('should map categorical confidence to numbers', () => {
-      expect(service.mapConfidenceToNumber('certain')).toBe(0.95);
-      expect(service.mapConfidenceToNumber('likely')).toBe(0.75);
-      expect(service.mapConfidenceToNumber('uncertain')).toBe(0.5);
-    });
-
-    it('should return null for unknown confidence', () => {
-      expect(service.mapConfidenceToNumber('unknown')).toBeNull();
-      expect(service.mapConfidenceToNumber(null)).toBeNull();
-      expect(service.mapConfidenceToNumber(undefined)).toBeNull();
-    });
-  });
-
   describe('Filename Generation', () => {
     it('should generate filename with date', () => {
       const result = service.export('txt');
@@ -456,7 +456,7 @@ describe('ExportService', () => {
     it('keeps provider and model names as TEI text', () => {
       mockState.transcription.provider = 'A & B';
       mockState.transcription.model = '<local>';
-      const doc = new DOMParser().parseFromString(service.export('tei').content, 'application/xml');
+      const doc = new DOMParser().parseFromString(service.export('tei', { includeMetadata: true }).content, 'application/xml');
       expect(doc.querySelector('revisionDesc change').textContent).toContain('A & B (<local>)');
     });
 
@@ -569,6 +569,7 @@ describe('ExportService', () => {
       expect(result.content).toContain('<encodingDesc>');
       expect(result.content).toContain('<appInfo>');
       expect(result.content).toContain('coOCR-HTR');
+      expect(result.content).not.toContain('<revisionDesc>');
       expect(result.content).toContain('coOCR/HTR Workbench');
     });
 
@@ -602,12 +603,30 @@ describe('ExportService', () => {
     });
 
     it('should include summary, timestamp, and customPrompt in JSON export', () => {
-      const result = service.export('json', { includeValidation: true });
+      const result = service.export('json', { includeValidation: true, includeMetadata: true });
       const parsed = JSON.parse(result.content);
 
       expect(parsed.validation.summary).toEqual({ totalIssues: 1 });
       expect(parsed.validation.timestamp).toBe('2026-02-11T10:00:00.000Z');
       expect(parsed.validation.customPrompt).toBe('Check for Latin abbreviations');
+    });
+
+    it.each(['json', 'md', 'tei'])('excludes prompts and model details by default in %s', format => {
+      mockState.description = { raw: 'Initial', customPrompt: 'Analyze gold leaf', model: 'private' };
+      const { content } = service.export(format);
+      expect(content).not.toMatch(/Check for Latin|Analyze gold leaf|private|gemini|2026-02-11T10:00/);
+    });
+
+    it('retains LLM-only findings without claiming rule checks were performed', () => {
+      mockState.validation = {
+        rules: [],
+        llmJudge: { reasoning: 'Check the reading', issues: [{ line: 1, text: 'domiuus', suggestion: 'dominus' }] }
+      };
+      const { content } = service.export('md');
+      expect(content).toContain('Check the reading');
+      expect(content).toContain('Line 1: domiuus -> dominus');
+      expect(content).not.toMatch(/No issues|No rule|undefined|Exported/);
+      expect(service.export('md', { includeValidation: false }).content).not.toContain('dominus');
     });
 
     it('exports the normalized LLM confidence label', () => {
@@ -616,7 +635,7 @@ describe('ExportService', () => {
     });
 
     it('should show custom prompt as blockquote in Markdown export', () => {
-      const result = service.export('md', { includeValidation: true });
+      const result = service.export('md', { includeValidation: true, includeMetadata: true });
 
       expect(result.content).toContain('**Expert Prompt:**');
       expect(result.content).toContain('> Check for Latin abbreviations');
@@ -625,7 +644,7 @@ describe('ExportService', () => {
     it('should not show expert prompt section when customPrompt is empty', () => {
       mockState.validation.customPrompt = '';
 
-      const result = service.export('md', { includeValidation: true });
+      const result = service.export('md', { includeValidation: true, includeMetadata: true });
 
       expect(result.content).not.toContain('**Expert Prompt:**');
     });

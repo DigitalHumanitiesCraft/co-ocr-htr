@@ -7,23 +7,23 @@ labels: antrag-eval
 
 ## What this issue is for
 
-The correction history already records per line what the machine produced and what the transcriber left standing (`original`, `corrected`, `timestamp`). This hook asks for an export that turns those episodes into the four-tuple the evaluation reads:
+The editor saves the current reading. Ordinary edits do not create a complete line-by-line history. This proposal requires capturing each decision before the previous reading is lost. Each episode would record four values.
 
 1. initial expert judgment (what the transcriber held before seeing the machine reading, where the surface can capture it)
 2. AI suggestion (the machine reading with the production provenance of the run that produced it)
 3. final decision (the text the line carries after the episode)
 4. reference answer, where one exists for the line
 
-Criterion-independent: the export carries the tuple, no score, no rate, no ranking derived from it.
+Keep scoring and ranking separate from the record.
 
-The hybrid validation enters the tuple as machine evidence attached to the suggestion. A rule hit or an LLM Review verdict is a pre-check subordinated to the human check; the final decision stays the transcriber's.
+The hybrid validation enters the tuple as machine evidence attached to the suggestion. A rule hit or an LLM Review verdict is a preliminary check. The transcriber decides.
 
 ## Artefacts this touches
 
-- `docs/js/state.js` — `corrections` entries and the transcription segments they revise
+- `docs/js/state.js` and `docs/js/editor.js` — where to capture edits
 - `docs/js/services/export.js` — the export surface a protocol format attaches to (TXT, JSON, MD, PAGE-XML, TEI-XML)
 - `docs/js/services/llm.js` — provider, model and prompt identity of the producing run
-- `knowledge/DATA-SCHEMA.md` — Correction Entry and the Transcription schema around it
+- `knowledge/DATA-SCHEMA.md` — stored readings and limits of the correction history
 - `knowledge/METHODOLOGY.md` — Expert-in-the-Loop, the machine assists and the human decides
 
 ## Open before implementation

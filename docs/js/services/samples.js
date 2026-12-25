@@ -6,24 +6,13 @@
  */
 
 import { appState } from '../state.js';
-import { pageXMLParser } from './parsers/page-xml.js';
+import { applyPageXML, readPageXML } from './page-import.js';
 import { loadIIIFManifest } from '../viewer.js';
 
 const SAMPLES_BASE = 'samples/';
 
 /** Timeout for sample fetch operations (15 seconds) */
 const FETCH_TIMEOUT_MS = 15_000;
-
-/** Viewer regions (one box per line) from parsed PAGE-XML segments */
-function segmentsToRegions(segments) {
-    return segments.map(seg => ({
-        line: seg.lineNumber,
-        x: seg.bounds.x,
-        y: seg.bounds.y,
-        w: seg.bounds.width,
-        h: seg.bounds.height
-    }));
-}
 
 /**
  * Sample Loader Service
@@ -132,24 +121,13 @@ class SamplesService {
                 signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
             });
             if (!response.ok) throw new Error('PAGE XML unavailable (' + response.status + ')');
-            parsed = pageXMLParser.parse(await response.text());
-            if (!parsed.segments.length) throw new Error('No text lines in sample PAGE XML');
+            parsed = readPageXML(await response.text());
         }
 
         await appState.ensureProject(sample.name || file.name);
         appState.setDocument(file, dataUrl);
         appState.setImageDimensions(dimensions.width, dimensions.height);
-        if (parsed) {
-            appState.setTranscription({
-                segments: parsed.segments,
-                pageRegions: parsed.regions,
-                readingOrder: parsed.readingOrder,
-                columns: parsed.columns || [],
-                provider: 'PAGE-XML Import',
-                model: sample.name
-            });
-            appState.setRegions(segmentsToRegions(parsed.segments));
-        }
+        if (parsed) applyPageXML(parsed, { provider: 'PAGE-XML Import', model: sample.name });
 
         return sample;
     }
@@ -225,24 +203,12 @@ class SamplesService {
         pages.forEach((page, index) => {
             if (!page.pageXmlContent) return;
             try {
-                const parsed = pageXMLParser.parse(page.pageXmlContent);
-                if (!parsed.segments?.length) return;
-                const transcription = {
-                    segments: parsed.segments,
-                    pageRegions: parsed.regions,
-                    readingOrder: parsed.readingOrder,
-                    columns: parsed.columns || [],
-                    raw: parsed.segments.map(seg => seg.text || '').join('\n'),
+                const parsed = readPageXML(page.pageXmlContent);
+                applyPageXML(parsed, {
                     provider: 'PAGE-XML Import',
-                    model: sample.name
-                };
-                const regions = segmentsToRegions(parsed.segments);
-                if (index === 0) {
-                    appState.setTranscription(transcription);
-                    appState.setRegions(regions);
-                } else {
-                    appState.setPageTranscription(page.id, { ...transcription, regions });
-                }
+                    model: sample.name,
+                    pageId: index === 0 ? null : page.id
+                });
             } catch (error) {
                 console.warn(`Failed to parse PAGE-XML for page ${index + 1}:`, error);
             }

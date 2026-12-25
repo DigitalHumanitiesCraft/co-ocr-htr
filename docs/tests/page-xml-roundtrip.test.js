@@ -8,7 +8,8 @@ import 'fake-indexeddb/auto';
 import { storage } from '../js/services/storage.js';
 
 import { appState } from '../js/state.js';
-import { PageXMLParser, importPageXML } from '../js/services/parsers/page-xml.js';
+import { importPageXML } from '../js/services/page-import.js';
+import { PageXMLParser } from '../js/services/parsers/page-xml.js';
 import { ExportService } from '../js/services/export.js';
 
 storage.saveSettings({ autoSave: false });

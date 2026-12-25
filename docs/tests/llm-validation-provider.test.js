@@ -2,22 +2,99 @@
  * Tests for explicit validation provider configuration
  */
 
-import { describe, test, expect, beforeEach, vi } from 'vitest';
-import { llmService } from '../js/services/llm.js';
+import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
+import { LLMService } from '../js/services/llm.js';
+import { providerForModel, isOcrOnlyModel } from '../js/services/llm-providers.js';
+import { listOllamaModels, testCloudConnection } from '../js/services/provider-connection.js';
+
+describe('Provider selection', () => {
+  test.each([
+    ['ollama:mistral', 'ollama'],
+    ['ollama:gpt-oss', 'ollama'],
+    ['llava', 'ollama'],
+    ['azure-mistral:mistral-ocr-latest', 'azure-mistral'],
+    ['mistral-ocr-latest', 'mistral'],
+    ['  O3-mini ', 'openai'],
+    ['claude-custom', 'anthropic'],
+    ['gemini-3-flash-preview', 'gemini'],
+    ['custom', null],
+    ['unrecognized', null],
+    ['', null]
+  ])('resolves %s without guessing a default', (model, expected) => {
+    expect(providerForModel(model)).toBe(expected);
+  });
+
+  test('distinguishes OCR deployments and local chat models', () => {
+    expect(isOcrOnlyModel('azure-mistral', 'my-deployment')).toBe(true);
+    expect(isOcrOnlyModel('ollama', 'deepseek-ocr:latest')).toBe(true);
+    expect(isOcrOnlyModel('ollama', 'ollama:deepseek-r1')).toBe(false);
+    expect(isOcrOnlyModel('ollama', 'ollama:mistral')).toBe(false);
+  });
+});
+
+describe('Connection checks', () => {
+  const request = vi.fn();
+  beforeEach(() => {
+    vi.stubGlobal('fetch', request.mockReset().mockResolvedValue(Response.json({})));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  test('Gemini lists models with the key only in a header', async () => {
+    await expect(testCloudConnection('gemini', 'test-key')).resolves.toBe(true);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(
+      'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1',
+      expect.objectContaining({ headers: { 'x-goog-api-key': 'test-key' } })
+    );
+  });
+
+  test.each([
+    ['openai', 'https://api.openai.com/v1/chat/completions', 'Authorization', 'Bearer test-key'],
+    ['anthropic', 'https://api.anthropic.com/v1/messages', 'x-api-key', 'test-key'],
+    ['mistral', 'https://api.mistral.ai/v1/ocr', 'Authorization', 'Bearer test-key']
+  ])('sends one minimal authenticated probe for %s', async (provider, endpoint, header, value) => {
+    await testCloudConnection(provider, 'test-key');
+    expect(request).toHaveBeenCalledTimes(1);
+    const [url, options] = request.mock.calls[0];
+    expect(url).toBe(endpoint);
+    expect(options.method).toBe('POST');
+    expect(options.headers[header]).toBe(value);
+    const payload = JSON.parse(options.body);
+    if (provider === 'mistral') {
+      expect(payload.document.image_url).toMatch(/^data:image\/png;base64,/);
+    } else {
+      expect(payload.max_tokens).toBe(1);
+      expect(payload.messages).toEqual([{ role: 'user', content: 'Hi' }]);
+    }
+  });
+
+  test('never sends a cloud key to an unsupported provider', async () => {
+    for (const provider of ['ollama', 'azure-mistral', 'unknown']) {
+      await expect(testCloudConnection(provider, 'test-key')).resolves.toBe(false);
+    }
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  test('preserves provider errors and falls back to HTTP status for non-JSON errors', async () => {
+    request.mockResolvedValueOnce(Response.json({ error: { message: 'Denied' } }, { status: 401 }))
+      .mockResolvedValueOnce(new Response('Bad gateway', { status: 502 }));
+    await expect(testCloudConnection('gemini', 'test-key')).rejects.toThrow('Denied');
+    await expect(testCloudConnection('gemini', 'test-key')).rejects.toThrow('HTTP 502');
+  });
+
+  test('lists installed Ollama models without credentials', async () => {
+    request.mockResolvedValueOnce(Response.json({ models: [{ name: 'llava' }] }));
+    await expect(listOllamaModels('http://localhost:11434/')).resolves.toEqual(['llava']);
+    expect(request).toHaveBeenCalledWith('http://localhost:11434/api/tags', { signal: expect.anything() });
+  });
+});
 
 describe('Validation Provider Configuration', () => {
-  beforeEach(() => {
-    // Reset llmService state
-    llmService.clearValidationProvider();
-    llmService.setProvider('gemini');
-    llmService.setModel('gemini-3-flash-preview');
-    llmService.validationApiKeys = {};
+  /** @type {LLMService} */
+  let llmService;
 
-    // Reset API keys for deterministic tests
-    llmService.providers.gemini.apiKey = null;
-    llmService.providers.openai.apiKey = null;
-    llmService.providers.anthropic.apiKey = null;
-    llmService.providers.mistral.apiKey = null;
+  beforeEach(() => {
+    llmService = new LLMService();
   });
 
   describe('setValidationProvider', () => {
@@ -178,14 +255,16 @@ describe('Validation Provider Configuration', () => {
       llmService.setApiKey('gemini', 'main-key');
 
       const streamErr = new Error('Stream interrupted');
-      llmService._callGeminiStream = vi.fn().mockRejectedValue(streamErr);
-      llmService._callGemini = vi.fn().mockResolvedValue('{"confidence": "confident", "summary": "OK", "issues": []}');
+      llmService._callGemini = vi.fn().mockRejectedValueOnce(streamErr)
+        .mockResolvedValue('{"confidence": "confident", "summary": "OK", "issues": []}');
 
       const onStreamError = vi.fn();
       const result = await llmService.validate('test text', { stream: true, onStreamError });
 
       expect(onStreamError).toHaveBeenCalledWith(streamErr);
-      expect(llmService._callGemini).toHaveBeenCalled();
+      expect(llmService._callGemini).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(llmService._callGemini).mock.calls[0][4]).toMatchObject({ stream: true });
+      expect(vi.mocked(llmService._callGemini).mock.calls[1][4]).not.toMatchObject({ stream: true });
       expect(result.validationProvider.explicit).toBe(true);
     });
   });

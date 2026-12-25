@@ -11,7 +11,7 @@ test.beforeEach(async ({ page }) => {
     const xml = readFileSync('../data/ocr-examples/1617-wecker-antidotiarum-001-150_pdf/page/0010_p010.xml', 'utf8');
     await page.evaluate(async xml => {
         const { appState } = await import('/js/state.js');
-        const { importPageXML } = await import('/js/services/parsers/page-xml.js');
+        const { importPageXML } = await import('/js/services/page-import.js');
         await appState.ensureProject('PAGE layout');
         appState.setPages([{ id: 'a', filename: 'first.jpg' }, { id: 'b', filename: 'second.jpg' }]);
         appState.setPageTranscription('b', { raw: 'Second page' });

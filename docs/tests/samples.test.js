@@ -1,8 +1,5 @@
-/**
- * Multi-page samples: every page must get the transcription from its own PAGE-XML.
- */
-
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../js/services/storage.js', () => ({
   storage: {
@@ -28,16 +25,46 @@ const pageXml = (text) => `<?xml version="1.0" encoding="UTF-8"?>
   </Page>
 </PcGts>`;
 
-describe('loadMultiPageSample', () => {
+describe('PAGE-XML samples', () => {
   beforeEach(() => {
     vi.spyOn(appState, 'ensureProject').mockResolvedValue(undefined);
     vi.spyOn(samplesService, 'blobToDataUrl').mockResolvedValue('data:image/png;base64,');
     vi.spyOn(samplesService, 'getImageDimensions').mockResolvedValue({ width: 1000, height: 1000 });
-    globalThis.fetch = vi.fn(async (url) => {
+    vi.stubGlobal('fetch', async (url) => {
+      if (url === 'samples/index.json' || url === 'samples/example/ledger.xml') {
+        return new Response(readFileSync(url, 'utf8'));
+      }
       const match = String(url).match(/p(\d)\.xml$/);
       if (match) return new Response(pageXml(`Text of page ${match[1]}`));
       return new Response('img');
     });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('keeps the PAGE image and layout when loading the bundled ledger', async () => {
+    const sample = await samplesService.loadSample('seed-ledger');
+    const { transcription, regions } = appState.getState();
+    expect(transcription).toMatchObject({
+      provider: 'PAGE-XML Import',
+      model: sample.name,
+      pageImage: { filename: 'ledger.png', width: 1200, height: 940 }
+    });
+    expect(transcription.pageRegions[0].id).toBe('ledger');
+    expect(regions[0].x).toBeCloseTo(110 / 1200 * 100);
+  });
+
+  it('rejects empty PAGE data before replacing the current project', async () => {
+    appState.setTranscription({ raw: 'Korrektur' });
+    vi.stubGlobal('fetch', async () => new Response('<PcGts><Page/></PcGts>'));
+    await expect(samplesService.loadSinglePageSample({
+      image: 'p.jpg', pageXml: 'p.xml'
+    })).rejects.toThrow('No PAGE text lines');
+    expect(appState.ensureProject).not.toHaveBeenCalled();
+    expect(appState.getState().transcription.raw).toBe('Korrektur');
   });
 
   it('should load the PAGE-XML transcription of every page, not only the first', async () => {
@@ -53,6 +80,7 @@ describe('loadMultiPageSample', () => {
     expect(appState.getState().transcription.raw).toBe('Text of page 2');
     appState.goToPage(2);
     expect(appState.getState().transcription.raw).toBe('Text of page 3');
-    expect(appState.getState().regions).toHaveLength(1);
+    expect(appState.getState().transcription.pageImage).toEqual({ filename: 'p.jpg', width: 1000, height: 1000 });
+    expect(appState.getState().regions).toEqual([{ line: 1, x: 1, y: 1, w: 98, h: 5 }]);
   });
 });

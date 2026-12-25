@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Vitest runs from docs/ (vitest.config.js); import.meta.url is not a file URL under jsdom
@@ -66,7 +66,10 @@ describe('service worker fetch', () => {
     const match = SW_SOURCE.match(/const STATIC_ASSETS = \[([\s\S]*?)\];/);
     expect(match).not.toBeNull();
     const assets = [...match[1].matchAll(/'(\.\/[^']*)'/g)].map(m => m[1]);
-    expect(assets).toContain('./js/services/i18n.js');
+    const modules = readdirSync('js', { recursive: true, encoding: 'utf8' })
+      .filter(path => path.endsWith('.js'))
+      .map(path => './js/' + path.replaceAll('\\', '/'));
+    expect(assets.filter(path => path.startsWith('./js/')).sort()).toEqual(modules.sort());
     expect(assets).toContain('./i18n/de.json');
     expect(assets).toContain('./i18n/en.json');
     const catalogue = JSON.parse(readFileSync('samples/index.json', 'utf8'));

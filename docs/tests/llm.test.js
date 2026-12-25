@@ -1,24 +1,11 @@
-/**
- * Tests for LLM Service
- *
- * Updated for v2.1: Removed deepseek provider, no perspective parameter
- */
-
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   LLMService, LLMError, PROVIDERS, VALID_ISSUE_TYPES,
   buildTranscriptionPrompt,
   buildPaleographicReviewPrompt, buildPhilologicalReviewPrompt
 } from '../js/services/llm.js';
-
-// Mock storage module
-vi.mock('../js/services/storage.js', () => ({
-  storage: {
-    loadApiKey: vi.fn(),
-    hasApiKey: vi.fn(),
-    saveApiKey: vi.fn()
-  }
-}));
+import { parseValidationResponse, normalizeConfidence, normalizeIssue } from '../js/services/llm-review.js';
+import { classifyError } from '../js/services/llm-error.js';
 
 describe('LLMService', () => {
   let service;
@@ -64,6 +51,15 @@ describe('LLMService', () => {
       service.setModel('gemini-3-pro-preview');
       expect(service.getCurrentModel()).toBe('gemini-3-pro-preview');
     });
+  });
+
+  it('respects a model set for a specific provider without switching providers', () => {
+    service.setModel('ollama', 'llava');
+    expect(service.activeProvider).toBe('gemini');
+    service.setProvider('ollama');
+    expect(service.getCurrentModel()).toBe('llava');
+    service.setModel('ollama', 'llama3.2-vision');
+    expect(service.getCurrentModel()).toBe('llama3.2-vision');
   });
 
   describe('API Key Handling', () => {
@@ -118,57 +114,22 @@ describe('LLMService', () => {
     });
   });
 
-  describe('Response Parsing', () => {
-    it('should parse markdown table response', () => {
-      const mockResponse = `| Datum | Name | Beschreibung | Betrag |
-|-------|------|--------------|--------|
-| 28. Mai | K. Schmidt | Eisenwaren | 23 Taler |
-| 3. Juni | H. Mueller | Tuchstoff | 15 Taler |`;
+  it('keeps API keys and configured endpoints local to each service', () => {
+    service.setApiKey('gemini', 'test-key');
+    service.setEndpoint('ollama', 'http://localhost:5000');
+    const other = new LLMService();
+    expect(other.hasApiKey()).toBe(false);
+    expect(PROVIDERS.gemini).not.toHaveProperty('apiKey');
+    expect(other.providers.ollama.endpoint).toBe(PROVIDERS.ollama.endpoint);
+    expect(other.providers.ollama.endpoint).not.toBe(service.providers.ollama.endpoint);
+  });
 
-      const segments = service._parseTranscriptionResponse(mockResponse);
-
-      expect(segments).toHaveLength(2);
-      expect(segments[0].lineNumber).toBe(1);
-      expect(segments[0].text).toContain('28. Mai');
-      expect(segments[0].confidence).toBe('certain');
-    });
-
-    it('should detect uncertain markers in transcription', () => {
-      const mockResponse = `| Datum | Name |
-|-------|------|
-| 28. Mai | [?] Schmidt |`;
-
-      const segments = service._parseTranscriptionResponse(mockResponse);
-
-      expect(segments[0].confidence).toBe('likely');
-    });
-
-    it('should detect illegible markers in transcription', () => {
-      const mockResponse = `| Datum | Name |
-|-------|------|
-| 28. Mai | [illegible] |`;
-
-      const segments = service._parseTranscriptionResponse(mockResponse);
-
-      expect(segments[0].confidence).toBe('uncertain');
-    });
-
-    it('should extract columns from header', () => {
-      const mockResponse = `| Datum | Name | Beschreibung |
-|-------|------|--------------|
-| 28. Mai | Test | Test |`;
-
-      const columns = service._extractColumns(mockResponse);
-
-      expect(columns).toHaveLength(3);
-      expect(columns[0].label).toBe('Datum');
-      expect(columns[0].id).toBe('datum');
-    });
+  describe('Review response parsing', () => {
 
     it('should parse validation response JSON', () => {
       const mockResponse = `{"confidence": "likely", "reasoning": "Some issues found", "issues": []}`;
 
-      const result = service._parseValidationResponse(mockResponse);
+      const result = parseValidationResponse(mockResponse);
 
       expect(result.confidence).toBe('likely');
       expect(result.reasoning).toBe('Some issues found');
@@ -177,7 +138,7 @@ describe('LLMService', () => {
     it('should mark a non-JSON validation response as uncertain parse error', () => {
       const mockResponse = `The text looks plausible but needs review.`;
 
-      const result = service._parseValidationResponse(mockResponse);
+      const result = parseValidationResponse(mockResponse);
 
       expect(result.confidence).toBe('uncertain');
       expect(result.parseError).toBe(true);
@@ -185,7 +146,7 @@ describe('LLMService', () => {
     });
 
     it('should never read confidence from free text when JSON is broken', () => {
-      const result = service._parseValidationResponse('{"confidence": "confident", "issues": [ broken');
+      const result = parseValidationResponse('{"confidence": "confident", "issues": [ broken');
 
       expect(result.confidence).toBe('uncertain');
       expect(result.parseError).toBe(true);
@@ -193,7 +154,7 @@ describe('LLMService', () => {
     });
 
     it('should not flag parseError for valid JSON', () => {
-      const result = service._parseValidationResponse('{"confidence": "confident", "issues": []}');
+      const result = parseValidationResponse('{"confidence": "confident", "issues": []}');
 
       expect(result.parseError).toBeUndefined();
     });
@@ -207,7 +168,7 @@ describe('LLMService', () => {
         ]
       }`;
 
-      const result = service._parseValidationResponse(mockResponse);
+      const result = parseValidationResponse(mockResponse);
 
       expect(result.issues).toHaveLength(1);
       expect(result.issues[0].type).toBe('spelling');
@@ -215,9 +176,9 @@ describe('LLMService', () => {
     });
   });
 
-  describe('Issue Schema Normalization (_normalizeIssue)', () => {
+  describe('Issue Schema Normalization (normalizeIssue)', () => {
     it('should normalize a valid issue with all required fields', () => {
-      const issue = service._normalizeIssue({
+      const issue = normalizeIssue({
         line: 5, text: 'typo', type: 'spelling', suggestion: 'fixed', explanation: 'Misspelled'
       });
       expect(issue).toEqual({
@@ -226,221 +187,221 @@ describe('LLMService', () => {
     });
 
     it('should return null for null/undefined/non-object input', () => {
-      expect(service._normalizeIssue(null)).toBeNull();
-      expect(service._normalizeIssue(undefined)).toBeNull();
-      expect(service._normalizeIssue('string')).toBeNull();
-      expect(service._normalizeIssue(42)).toBeNull();
+      expect(normalizeIssue(null)).toBeNull();
+      expect(normalizeIssue(undefined)).toBeNull();
+      expect(normalizeIssue('string')).toBeNull();
+      expect(normalizeIssue(42)).toBeNull();
     });
 
     it('should return null when both text and suggestion are empty', () => {
-      expect(service._normalizeIssue({ line: 1, text: '', suggestion: '' })).toBeNull();
-      expect(service._normalizeIssue({ line: 1, text: '  ', suggestion: null })).toBeNull();
+      expect(normalizeIssue({ line: 1, text: '', suggestion: '' })).toBeNull();
+      expect(normalizeIssue({ line: 1, text: '  ', suggestion: null })).toBeNull();
     });
 
     it('should keep issue when text is present but suggestion is empty', () => {
-      const issue = service._normalizeIssue({ line: 1, text: 'word', type: 'spelling' });
+      const issue = normalizeIssue({ line: 1, text: 'word', type: 'spelling' });
       expect(issue).not.toBeNull();
       expect(issue.text).toBe('word');
       expect(issue.suggestion).toBeNull();
     });
 
     it('should keep issue when suggestion is present but text is empty', () => {
-      const issue = service._normalizeIssue({ line: 1, text: '', suggestion: 'fix', type: 'spelling' });
+      const issue = normalizeIssue({ line: 1, text: '', suggestion: 'fix', type: 'spelling' });
       expect(issue).not.toBeNull();
       expect(issue.suggestion).toBe('fix');
     });
 
     it('should coerce string line numbers to integers', () => {
-      const issue = service._normalizeIssue({ line: '7', text: 'a', type: 'spelling' });
+      const issue = normalizeIssue({ line: '7', text: 'a', type: 'spelling' });
       expect(issue.line).toBe(7);
     });
 
     it('should floor floating-point line numbers', () => {
-      const issue = service._normalizeIssue({ line: 3.7, text: 'a', type: 'spelling' });
+      const issue = normalizeIssue({ line: 3.7, text: 'a', type: 'spelling' });
       expect(issue.line).toBe(3);
     });
 
     it('should default invalid line values to 1 (minimum contract)', () => {
-      expect(service._normalizeIssue({ line: -1, text: 'a', type: 'spelling' }).line).toBe(1);
-      expect(service._normalizeIssue({ line: 0, text: 'a', type: 'spelling' }).line).toBe(1);
-      expect(service._normalizeIssue({ line: NaN, text: 'a', type: 'spelling' }).line).toBe(1);
-      expect(service._normalizeIssue({ line: 'abc', text: 'a', type: 'spelling' }).line).toBe(1);
+      expect(normalizeIssue({ line: -1, text: 'a', type: 'spelling' }).line).toBe(1);
+      expect(normalizeIssue({ line: 0, text: 'a', type: 'spelling' }).line).toBe(1);
+      expect(normalizeIssue({ line: NaN, text: 'a', type: 'spelling' }).line).toBe(1);
+      expect(normalizeIssue({ line: 'abc', text: 'a', type: 'spelling' }).line).toBe(1);
     });
 
     it('should trim text field', () => {
-      const issue = service._normalizeIssue({ line: 1, text: '  word  ', type: 'spelling', suggestion: 'x' });
+      const issue = normalizeIssue({ line: 1, text: '  word  ', type: 'spelling', suggestion: 'x' });
       expect(issue.text).toBe('word');
     });
 
     it('should fallback explanation to suggestion when explanation is missing', () => {
-      const issue = service._normalizeIssue({ line: 1, text: 'a', type: 'spelling', suggestion: 'fix' });
+      const issue = normalizeIssue({ line: 1, text: 'a', type: 'spelling', suggestion: 'fix' });
       expect(issue.explanation).toBe('fix');
     });
 
     it('should fallback explanation to empty string when both are missing', () => {
-      const issue = service._normalizeIssue({ line: 1, text: 'word', type: 'spelling' });
+      const issue = normalizeIssue({ line: 1, text: 'word', type: 'spelling' });
       expect(issue.explanation).toBe('');
     });
 
     it('should normalize unknown issue types via fuzzy matching', () => {
-      expect(service._normalizeIssue({ line: 1, text: 'a', type: 'orthographic' }).type).toBe('spelling');
-      expect(service._normalizeIssue({ line: 1, text: 'a', type: 'diacritics_error' }).type).toBe('accent');
-      expect(service._normalizeIssue({ line: 1, text: 'a', type: 'layout_issue' }).type).toBe('structural');
+      expect(normalizeIssue({ line: 1, text: 'a', type: 'orthographic' }).type).toBe('spelling');
+      expect(normalizeIssue({ line: 1, text: 'a', type: 'diacritics_error' }).type).toBe('accent');
+      expect(normalizeIssue({ line: 1, text: 'a', type: 'layout_issue' }).type).toBe('structural');
     });
 
     it('should default completely unknown types to spelling', () => {
-      expect(service._normalizeIssue({ line: 1, text: 'a', type: 'xyzzy' }).type).toBe('spelling');
-      expect(service._normalizeIssue({ line: 1, text: 'a', type: '' }).type).toBe('spelling');
-      expect(service._normalizeIssue({ line: 1, text: 'a' }).type).toBe('spelling');
+      expect(normalizeIssue({ line: 1, text: 'a', type: 'xyzzy' }).type).toBe('spelling');
+      expect(normalizeIssue({ line: 1, text: 'a', type: '' }).type).toBe('spelling');
+      expect(normalizeIssue({ line: 1, text: 'a' }).type).toBe('spelling');
     });
   });
 
   describe('Optional Issue Metadata (stage, alternatives, score)', () => {
     it('should pass through stage field when present', () => {
-      const issue = service._normalizeIssue({
+      const issue = normalizeIssue({
         line: 1, text: 'a', type: 'spelling', suggestion: 'b', stage: 'paleographic'
       });
       expect(issue.stage).toBe('paleographic');
     });
 
     it('should not include stage when missing or empty', () => {
-      const issue = service._normalizeIssue({ line: 1, text: 'a', type: 'spelling' });
+      const issue = normalizeIssue({ line: 1, text: 'a', type: 'spelling' });
       expect(issue).not.toHaveProperty('stage');
     });
 
     it('should pass through alternatives array', () => {
-      const issue = service._normalizeIssue({
+      const issue = normalizeIssue({
         line: 1, text: 'a', type: 'spelling', alternatives: ['fix1', 'fix2']
       });
       expect(issue.alternatives).toEqual(['fix1', 'fix2']);
     });
 
     it('should filter non-string alternatives', () => {
-      const issue = service._normalizeIssue({
+      const issue = normalizeIssue({
         line: 1, text: 'a', type: 'spelling', alternatives: ['ok', 42, null, 'also_ok']
       });
       expect(issue.alternatives).toEqual(['ok', 'also_ok']);
     });
 
     it('should not include alternatives when empty array', () => {
-      const issue = service._normalizeIssue({ line: 1, text: 'a', type: 'spelling', alternatives: [] });
+      const issue = normalizeIssue({ line: 1, text: 'a', type: 'spelling', alternatives: [] });
       expect(issue).not.toHaveProperty('alternatives');
     });
 
     it('should clamp score to 0-1 range', () => {
-      expect(service._normalizeIssue({ line: 1, text: 'a', type: 'spelling', score: 0.82 }).score).toBe(0.82);
-      expect(service._normalizeIssue({ line: 1, text: 'a', type: 'spelling', score: 1.5 }).score).toBe(1);
-      expect(service._normalizeIssue({ line: 1, text: 'a', type: 'spelling', score: -0.3 }).score).toBe(0);
+      expect(normalizeIssue({ line: 1, text: 'a', type: 'spelling', score: 0.82 }).score).toBe(0.82);
+      expect(normalizeIssue({ line: 1, text: 'a', type: 'spelling', score: 1.5 }).score).toBe(1);
+      expect(normalizeIssue({ line: 1, text: 'a', type: 'spelling', score: -0.3 }).score).toBe(0);
     });
 
     it('should not include score when non-numeric', () => {
-      const issue = service._normalizeIssue({ line: 1, text: 'a', type: 'spelling', score: 'high' });
+      const issue = normalizeIssue({ line: 1, text: 'a', type: 'spelling', score: 'high' });
       expect(issue).not.toHaveProperty('score');
     });
   });
 
-  describe('Confidence Normalization (_normalizeConfidence)', () => {
+  describe('Confidence Normalization (normalizeConfidence)', () => {
     it('should return canonical confidence values unchanged', () => {
-      expect(service._normalizeConfidence('confident')).toBe('confident');
-      expect(service._normalizeConfidence('likely')).toBe('likely');
-      expect(service._normalizeConfidence('uncertain')).toBe('uncertain');
+      expect(normalizeConfidence('confident')).toBe('confident');
+      expect(normalizeConfidence('likely')).toBe('likely');
+      expect(normalizeConfidence('uncertain')).toBe('uncertain');
     });
 
     it('should map "certain" to "confident"', () => {
-      expect(service._normalizeConfidence('certain')).toBe('confident');
+      expect(normalizeConfidence('certain')).toBe('confident');
     });
 
     it('should default null/undefined/empty to uncertain', () => {
-      expect(service._normalizeConfidence(null)).toBe('uncertain');
-      expect(service._normalizeConfidence(undefined)).toBe('uncertain');
-      expect(service._normalizeConfidence('')).toBe('uncertain');
+      expect(normalizeConfidence(null)).toBe('uncertain');
+      expect(normalizeConfidence(undefined)).toBe('uncertain');
+      expect(normalizeConfidence('')).toBe('uncertain');
     });
 
     it('should map expert domain values to canonical', () => {
-      expect(service._normalizeConfidence('sure')).toBe('confident');
-      expect(service._normalizeConfidence('high')).toBe('confident');
-      expect(service._normalizeConfidence('check-worthy')).toBe('likely');
-      expect(service._normalizeConfidence('medium')).toBe('likely');
-      expect(service._normalizeConfidence('problematic')).toBe('uncertain');
-      expect(service._normalizeConfidence('low')).toBe('uncertain');
+      expect(normalizeConfidence('sure')).toBe('confident');
+      expect(normalizeConfidence('high')).toBe('confident');
+      expect(normalizeConfidence('check-worthy')).toBe('likely');
+      expect(normalizeConfidence('medium')).toBe('likely');
+      expect(normalizeConfidence('problematic')).toBe('uncertain');
+      expect(normalizeConfidence('low')).toBe('uncertain');
     });
 
     it('should default truly unknown values to uncertain', () => {
-      expect(service._normalizeConfidence('banana')).toBe('uncertain');
-      expect(service._normalizeConfidence('xyz')).toBe('uncertain');
+      expect(normalizeConfidence('banana')).toBe('uncertain');
+      expect(normalizeConfidence('xyz')).toBe('uncertain');
     });
   });
 
-  describe('Canonical Marker Normalization in _normalizeIssue (PPV1-302)', () => {
+  describe('Canonical Marker Normalization in normalizeIssue (PPV1-302)', () => {
     it('should normalize [uncertain] to [?] in issue text', () => {
-      const issue = service._normalizeIssue({
+      const issue = normalizeIssue({
         line: 1, text: '[uncertain]', type: 'spelling', suggestion: 'fix'
       });
       expect(issue.text).toBe('[?]');
     });
 
     it('should normalize [unreadable] to [illegible] in issue text', () => {
-      const issue = service._normalizeIssue({
+      const issue = normalizeIssue({
         line: 1, text: '[unreadable]', type: 'illegible', suggestion: 'something'
       });
       expect(issue.text).toBe('[illegible]');
     });
 
     it('should normalize [gap] to [...] in issue suggestion', () => {
-      const issue = service._normalizeIssue({
+      const issue = normalizeIssue({
         line: 1, text: 'word', type: 'spelling', suggestion: '[gap]'
       });
       expect(issue.suggestion).toBe('[...]');
     });
 
     it('should normalize [..] (double dot) to [...] in issue text', () => {
-      const issue = service._normalizeIssue({
+      const issue = normalizeIssue({
         line: 1, text: '[..]', type: 'illegible', suggestion: 'fix'
       });
       expect(issue.text).toBe('[...]');
     });
 
     it('should normalize [lacuna] to [...] in issue suggestion', () => {
-      const issue = service._normalizeIssue({
+      const issue = normalizeIssue({
         line: 2, text: 'word', type: 'spelling', suggestion: '[lacuna]'
       });
       expect(issue.suggestion).toBe('[...]');
     });
 
     it('should normalize [unleserlich] to [illegible] in issue text', () => {
-      const issue = service._normalizeIssue({
+      const issue = normalizeIssue({
         line: 3, text: '[unleserlich]', type: 'illegible', suggestion: 'fix'
       });
       expect(issue.text).toBe('[illegible]');
     });
 
     it('should normalize [unsicher] to [?] in issue text', () => {
-      const issue = service._normalizeIssue({
+      const issue = normalizeIssue({
         line: 4, text: '[unsicher]', type: 'spelling', suggestion: 'word'
       });
       expect(issue.text).toBe('[?]');
     });
 
     it('should leave canonical markers unchanged', () => {
-      const issue1 = service._normalizeIssue({ line: 1, text: '[?]', type: 'spelling', suggestion: 'a' });
+      const issue1 = normalizeIssue({ line: 1, text: '[?]', type: 'spelling', suggestion: 'a' });
       expect(issue1.text).toBe('[?]');
 
-      const issue2 = service._normalizeIssue({ line: 1, text: '[illegible]', type: 'illegible', suggestion: 'b' });
+      const issue2 = normalizeIssue({ line: 1, text: '[illegible]', type: 'illegible', suggestion: 'b' });
       expect(issue2.text).toBe('[illegible]');
 
-      const issue3 = service._normalizeIssue({ line: 1, text: '[...]', type: 'spelling', suggestion: 'c' });
+      const issue3 = normalizeIssue({ line: 1, text: '[...]', type: 'spelling', suggestion: 'c' });
       expect(issue3.text).toBe('[...]');
     });
 
     it('should normalize markers in mixed text with surrounding words', () => {
-      const issue = service._normalizeIssue({
+      const issue = normalizeIssue({
         line: 1, text: 'domin[uncertain]s', type: 'spelling', suggestion: 'dominus'
       });
       expect(issue.text).toBe('domin[?]s');
     });
   });
 
-  describe('Contract: _parseValidationResponse hardened', () => {
+  describe('Contract: parseValidationResponse hardened', () => {
     it('should filter out broken issues from valid JSON', () => {
       const response = JSON.stringify({
         confidence: 'likely',
@@ -451,7 +412,7 @@ describe('LLMService', () => {
           { line: 3, text: 'also good', type: 'accent' }
         ]
       });
-      const result = service._parseValidationResponse(response);
+      const result = parseValidationResponse(response);
       expect(result.issues).toHaveLength(2);
       expect(result.issues[0].text).toBe('good');
       expect(result.issues[1].text).toBe('also good');
@@ -466,7 +427,7 @@ describe('LLMService', () => {
           stage: 'paleographic', score: 0.9, alternatives: ['dominuni']
         }]
       });
-      const result = service._parseValidationResponse(response);
+      const result = parseValidationResponse(response);
       expect(result.issues[0].stage).toBe('paleographic');
       expect(result.issues[0].score).toBe(0.9);
       expect(result.issues[0].alternatives).toEqual(['dominuni']);
@@ -474,20 +435,20 @@ describe('LLMService', () => {
 
     it('should handle completely empty issues array', () => {
       const response = JSON.stringify({ confidence: 'confident', issues: [] });
-      const result = service._parseValidationResponse(response);
+      const result = parseValidationResponse(response);
       expect(result.issues).toEqual([]);
       expect(result.confidence).toBe('confident');
     });
 
     it('should handle missing issues key', () => {
       const response = JSON.stringify({ confidence: 'likely', reasoning: 'Looks good' });
-      const result = service._parseValidationResponse(response);
+      const result = parseValidationResponse(response);
       expect(result.issues).toEqual([]);
       expect(result.reasoning).toBe('Looks good');
     });
 
     it('should return uncertain fallback for non-JSON response even if it says confident', () => {
-      const result = service._parseValidationResponse('The text looks "confident" overall.');
+      const result = parseValidationResponse('The text looks "confident" overall.');
       expect(result.confidence).toBe('uncertain');
       expect(result.parseError).toBe(true);
       expect(result.issues).toEqual([]);
@@ -528,28 +489,28 @@ describe('LLMService', () => {
 
   describe('Error Handling', () => {
     it('should categorize auth errors', () => {
-      const error = service._handleError(new Error('401 Unauthorized'));
+      const error = classifyError(new Error('401 Unauthorized'));
 
       expect(error).toBeInstanceOf(LLMError);
       expect(error.type).toBe('auth');
     });
 
     it('should categorize rate limit errors', () => {
-      const error = service._handleError(new Error('429 rate limit exceeded'));
+      const error = classifyError(new Error('429 rate limit exceeded'));
 
       expect(error).toBeInstanceOf(LLMError);
       expect(error.type).toBe('rate_limit');
     });
 
     it('should categorize network errors', () => {
-      const error = service._handleError(new Error('network error'));
+      const error = classifyError(new Error('network error'));
 
       expect(error).toBeInstanceOf(LLMError);
       expect(error.type).toBe('network');
     });
 
     it('should categorize unknown errors', () => {
-      const error = service._handleError(new Error('something weird happened'));
+      const error = classifyError(new Error('something weird happened'));
 
       expect(error).toBeInstanceOf(LLMError);
       expect(error.type).toBe('unknown');
@@ -691,10 +652,6 @@ describe('Post-Processing Prompt Builders', () => {
   });
 
 });
-
-// ============================================
-// normalizeMarkers utility (PPV1-302)
-// ============================================
 
 describe('normalizeMarkers', () => {
   let normalizeMarkers;

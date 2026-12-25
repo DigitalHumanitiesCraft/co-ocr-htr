@@ -10,16 +10,9 @@ The maintenance scope is correction and export without credentials. Live provide
 
 ## Historical samples
 
-The public demo uses a synthetic ledger. The [historical catalogue](../data/historical-samples.json) records the former examples. Local paths are relative to `data/`. The historical files remain in the repository for provenance and are excluded from the site. The following notes describe the missing terms.
+The [public demo](../docs/samples/index.json) uses a synthetic ledger. On 2026-12-25 the project maintainer confirmed CC BY for the demo material. The [historical catalogue](../data/historical-samples.json) records the source evidence for each former example. Its local paths are relative to `data/`. The confirmation covers the demo files. The Arabic periodicals entry points to an external IIIF collection whose provider specifies the terms.
 
-- Flora Lichenes. Evidence: overlay "Download from The BHL ... www.biologiezentrum.at" in the image, running foot "Flora IV.". Missing: title and year of the work and the terms of the providing library. Inference, not evidence: the folder name `DTS_Flechte` and the running foot fit the lichen volume of a flora of Tyrol published in the early 20th century, which would contradict "19th c." in the sample name.
-- Gradual from Geras Monastery. Evidence: none beyond the sample name; an external contributor added the image. Missing: holding institution, shelfmark, origin of the scan, terms of use.
-- Raitbuch 2. Evidence: Tiroler Landesarchiv as holding institution, images from the DoCTA project's Transkribus export. Missing: permission of archive and project to republish the four images.
-- Antidotarium (Wecker). Evidence: Transkribus document 1164174 with PyLaia recognition of 2022. Missing: holding library, edition, origin of the scan, permission for images and transcription. The earlier inventory gave inconsistent dates. Check the edition against the source before citing it.
-- HSA Letter 2261. Evidence: the development copy and its folder name. Missing: the holding institution and its terms. Inference: HSA stands for the Hugo Schuchardt Archiv, which the context placeholder in the i18n files also names. The sample description says "Handwritten letter" and "German/French", the image shows a typewritten French circular.
-- Arabic Historical Magazines. Evidence: the earlier demo loaded the collection from the Internet Archive item `Historical-magazines`. Missing: the rights statement of the item, which was not retrievable in this pass.
-
-The earlier approval for use in the demo did not document redistribution terms for the individual files.
+For citation, distinguish the source of a scan from the edition or archival record. The lichen scan shows a library overlay and the running foot “Flora IV.”. Its title and year remain unverified. The Gradual lacks a shelfmark. The Raitbuch images come from the DoCTA export. The Antidotarium records identify a Transkribus document and recognition run, but the earlier dates conflict. Verify the edition before citing it. The HSA example shows a typewritten French circular despite its earlier description as a handwritten letter.
 
 ## Not Implementing
 

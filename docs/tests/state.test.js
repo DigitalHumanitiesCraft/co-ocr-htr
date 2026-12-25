@@ -27,7 +27,6 @@ vi.mock('../js/services/storage.js', () => ({
     // Sessions (async, IndexedDB)
     saveSession: vi.fn(async () => {}),
     loadSession: vi.fn(async () => null),
-    clearSession: vi.fn(async () => {}),
 
     // Images (async, IndexedDB)
     saveImage: vi.fn(async () => {}),
@@ -298,6 +297,43 @@ describe('AppState', () => {
       expect(appState.isMultiPage()).toBe(false);
     });
 
+    it('keeps partial descriptions and completed reviews with their original page', () => {
+      appState.setPages([mockPages[0], { ...mockPages[1], mimeType: 'image/png' }]);
+      appState.setDescription({ raw: 'Ledger', customPrompt: 'Check minims' });
+      appState.setValidationResults({ rules: [], summary: { totalIssues: 0 } });
+      appState.setBatchDescriptions([{ success: true, pageId: 'p2', description: { raw: 'prima' } }]);
+
+      appState.nextPage();
+      expect(appState.data.description).toMatchObject({ raw: 'prima', customPrompt: '' });
+      expect(appState.data.document.mimeType).toBe('image/png');
+      expect(appState.data.validation.status).toBe('idle');
+      appState.prevPage();
+      expect(appState.data.validation).toMatchObject({ status: 'complete', summary: { totalIssues: 0 } });
+      expect(appState.data.description.customPrompt).toBe('Check minims');
+
+      appState.setPages(mockPages);
+      expect(appState.data.description.raw).toBe('');
+      expect(appState.data.validation.status).toBe('idle');
+      expect(appState.data.batchDescriptions).toEqual([]);
+    });
+
+    it('loads and updates batch reviews identified only by page ID or legacy index', () => {
+      appState.setPages(mockPages);
+      appState.setBatchValidations([
+        { pageId: 'p2', success: true, validation: { customPrompt: 'Check minims' } },
+        { pageIndex: 2, success: true, validation: { customPrompt: 'Check Latin' } }
+      ]);
+      expect(appState.getPageStatus(1).hasValidation).toBe(true);
+      appState.nextPage();
+      expect(appState.data.validation.customPrompt).toBe('Check minims');
+      appState.setValidationResults({ customPrompt: 'Updated' });
+      appState.nextPage();
+      expect(appState.data.validation.customPrompt).toBe('Check Latin');
+      appState.prevPage();
+      expect(appState.data.validation.customPrompt).toBe('Updated');
+      expect(appState.data.batchValidations).toHaveLength(2);
+    });
+
     it('keeps PAGE image metadata and columns with their page', () => {
       appState.setPages(mockPages);
       const pageImage = { filename: 'ledger.png', width: 1200, height: 940 };
@@ -333,6 +369,23 @@ describe('AppState', () => {
   });
 
   describe('Transcription', () => {
+    it('keeps geometry and unrelated metadata but drops scores and stale cells after edits', () => {
+      const source = [
+        { text: 'SEED LEDGER', id: 'tl_1', polygon: '150,200 1850,200 1850,280 150,280',
+          conf: 0.8, confidence: 'likely', fields: { text: 'SEED LEDGER' }, language: 'English' },
+        { text: 'prima', id: 'tl_2', conf: 0, confidence: 'uncertain', fields: { text: 'prima' } }
+      ];
+      appState.setTranscription({ segments: source });
+      appState.setTranscriptionRaw('SEED LEDGER!\nprima', { syncSegments: true });
+      const { segments, lines } = appState.data.transcription;
+      expect(segments[0]).toEqual({
+        id: 'tl_1', lineNumber: 1, polygon: source[0].polygon, language: 'English', text: 'SEED LEDGER!'
+      });
+      expect(segments[1]).toEqual({ ...source[1], lineNumber: 2 });
+      expect(lines.slice(2)).toEqual(['| SEED LEDGER! |', '| prima |']);
+      expect(source[0].conf).toBe(0.8);
+    });
+
     it('should set transcription data', () => {
       appState.setTranscription({
         provider: 'gemini',
@@ -897,20 +950,21 @@ describe('AppState', () => {
       expect(storage.saveSession).not.toHaveBeenCalled();
     });
 
-    it('should clear session', async () => {
-      appState.data.project.id = 'proj-1';
-      await appState.clearSession();
-
-      expect(storage.clearSession).toHaveBeenCalledWith('proj-1');
-    });
-
-    it('should emit sessionCleared event', async () => {
+    it('clears only the active project and announces its deletion', async () => {
       const listener = vi.fn();
       appState.addEventListener('sessionCleared', listener);
+      appState.data.project.id = 'proj-1';
+      appState.setTranscription({ raw: 'SEED LEDGER' });
 
-      await appState.clearSession();
+      await appState.deleteProject('proj-2');
+      expect(listener).not.toHaveBeenCalled();
+      expect(appState.data.transcription.raw).toBe('SEED LEDGER');
 
-      expect(listener).toHaveBeenCalled();
+      await appState.deleteProject('proj-1');
+      expect(storage.deleteProject).toHaveBeenLastCalledWith('proj-1');
+      expect(appState.data.project.id).toBeNull();
+      expect(appState.data.transcription.raw).toBe('');
+      expect(listener).toHaveBeenCalledTimes(1);
     });
 
     it('should strip image dataUrls from session data', async () => {
@@ -1006,6 +1060,75 @@ describe('AppState', () => {
       expect(state.validation.summary).toBeNull();
       expect(state.validation.timestamp).toBeNull();
       expect(state.validation.customPrompt).toBe('');
+    });
+
+    it('restores a page-only session without dropping its transcription on navigation', async () => {
+      storage.getProject.mockResolvedValueOnce({ id: 'a', name: 'Ledger' });
+      storage.loadSession.mockResolvedValueOnce({
+        pages: [{ id: 'p1', filename: 'ledger.png' }, { id: 'p2', filename: 'brief.jpg' }],
+        pageTranscriptions: { p1: { raw: 'SEED LEDGER', id: 't1', timestamp: '2026-02-11T12:00:00.000Z' } }
+      });
+
+      await appState.restoreSession('a');
+      expect(appState.data.transcription.raw).toBe('SEED LEDGER');
+      appState.nextPage();
+      appState.prevPage();
+      expect(appState.data.transcription).toMatchObject({
+        raw: 'SEED LEDGER', id: 't1', timestamp: '2026-02-11T12:00:00.000Z'
+      });
+    });
+
+    it.each([5, 0])('uses the editor page ID when the stored index is %i', async currentPageIndex => {
+      storage.getProject.mockResolvedValueOnce({ id: 'a', name: 'Ledger' });
+      storage.loadSession.mockResolvedValueOnce({
+        pages: [{ id: 'p1', filename: 'ledger.png' }, { id: 'p2', filename: 'brief.jpg' }],
+        pageTranscriptions: { p1: { raw: 'SEED LEDGER' }, p2: { raw: 'Lieber Freund' } },
+        currentPageIndex,
+        document: { id: 'p2' },
+        transcription: { raw: 'Lieber Freund!' }
+      });
+      storage.loadAllImages.mockResolvedValueOnce({ p1: 'data:,ledger', p2: 'data:,brief' });
+
+      await appState.restoreSession('a');
+      expect(appState.data).toMatchObject({
+        currentPageIndex: 1,
+        document: { id: 'p2', filename: 'brief.jpg', dataUrl: 'data:,brief' },
+        image: { url: 'data:,brief' },
+        transcription: { raw: 'Lieber Freund!' }
+      });
+      appState.prevPage();
+      expect(appState.data.transcription.raw).toBe('SEED LEDGER');
+      expect(appState.data.pageTranscriptions.p2.raw).toBe('Lieber Freund!');
+    });
+
+    it.each([
+      { id: 'missing', index: 5 }, { id: 'missing', index: 0 }, { id: null, index: 5 }
+    ])('ignores an unmatched snapshot with ID $id and index $index', async ({ id, index }) => {
+      storage.getProject.mockResolvedValueOnce({ id: 'a', name: 'Ledger' });
+      storage.loadSession.mockResolvedValueOnce({
+        pages: [{ id: 'p1', filename: 'ledger.png' }, { id: 'p2', filename: 'brief.jpg' }],
+        pageTranscriptions: { p1: { raw: 'SEED LEDGER' } },
+        currentPageIndex: index,
+        document: { id, filename: 'other.jpg' },
+        transcription: { raw: 'Lieber Freund!' },
+        description: { raw: 'Brief' },
+        validation: { status: 'complete' },
+        regions: [{ line: 1, x: 110 }]
+      });
+      storage.loadAllImages.mockResolvedValueOnce({ p1: 'data:,ledger', p2: 'data:,brief' });
+
+      await appState.restoreSession('a');
+      expect(appState.data).toMatchObject({
+        currentPageIndex: 0,
+        document: { id: 'p1', filename: 'ledger.png', dataUrl: 'data:,ledger' },
+        image: { url: 'data:,ledger' },
+        transcription: { raw: 'SEED LEDGER' },
+        description: { raw: '' },
+        validation: { status: 'idle' },
+        regions: []
+      });
+      await appState.saveSessionNow();
+      expect(appState.data.pageTranscriptions.p1.raw).toBe('SEED LEDGER');
     });
 
     it('should restore each page with its own image', async () => {

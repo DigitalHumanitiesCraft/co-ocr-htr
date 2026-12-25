@@ -7,11 +7,7 @@ import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 
 vi.mock('../js/services/storage.js', () => ({
   storage: {
-    loadSettings: vi.fn(() => ({})),
-    saveSettings: vi.fn(),
-    loadAllApiKeys: vi.fn().mockResolvedValue({}),
-    loadValidationProviderConfig: vi.fn().mockResolvedValue(null),
-    loadApiKey: vi.fn().mockResolvedValue(null)
+    loadSettings: vi.fn(() => ({}))
   }
 }));
 vi.mock('../js/viewer.js', () => ({ loadIIIFManifest: vi.fn() }));
@@ -19,7 +15,7 @@ vi.mock('../js/viewer.js', () => ({ loadIIIFManifest: vi.fn() }));
 let dialogManager;
 
 beforeAll(async () => {
-  document.body.innerHTML = '<div id="toastContainer"></div>';
+  document.body.innerHTML = '<dialog id="apiKeyDialog"></dialog><dialog id="exportDialog"></dialog><div id="toastContainer"></div>';
   ({ dialogManager } = await import('../js/components/dialogs.js'));
 });
 

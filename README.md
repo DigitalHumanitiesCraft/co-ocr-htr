@@ -14,8 +14,8 @@ For your own material, use **Upload** to open a JPG, PNG or WebP image first, th
 
 Keep your source image and original XML. Edit each project in one tab. If another tab saves or deletes the project, export the draft still on screen before reloading. The editor cannot merge concurrent changes. The browser stores project data locally, and clearing site data can remove your work. Save downloads separately, especially before changing browser profiles or switching between a local and hosted copy.
 
-- Export plain text for reading, JSON for structured data or Markdown for a formatted table. TEI XML export provides a starting point for an edition.
-- PAGE-XML export reconstructs supported text regions and reading order. It omits graphics and some source metadata. Check the [region assignment](knowledge/DATA-SCHEMA.md#assigning-an-inserted-line-locally) for inserted lines. When you reorder lines or insert repeated readings, compare the line positions with the image. Lines without coordinates can cause a downstream tool to reject the file.
+- Export plain text for reading, JSON for structured data or Markdown for a formatted table. TEI XML export provides a starting point for an edition. Check **Include metadata** before sharing a file. Enabling it can include your custom prompts in JSON and Markdown.
+- PAGE-XML export reconstructs supported text regions and reading order. It omits graphics and some source metadata. A correction removes the original confidence score for that line. Check the [region assignment](knowledge/DATA-SCHEMA.md#assigning-an-inserted-line-locally) for inserted lines. When you reorder lines or insert repeated readings, compare the line positions with the image. Lines without coordinates can cause a downstream tool to reject the file.
 - **All Pages (ZIP)** exports pages with transcriptions. Check `exportedPages` against `pageCount` in the archive's `manifest.json` and use the `files` list to identify skipped pages by their original page numbers.
 
 ## Run locally
@@ -46,4 +46,4 @@ The [project documentation](knowledge/INDEX.md) covers the method and implementa
 
 ## License and sample material
 
-Digital Humanities Craft distributes its work under [CC BY 4.0](LICENSE). [Third-party libraries and fonts](docs/vendor/VERSIONS.txt) retain their own licenses. The public demo uses a [synthetic example](docs/samples/index.json). The repository also contains historical scans and transcriptions with [undocumented reuse terms](data/historical-samples.json). Check permissions separately before redistributing any of those materials.
+Digital Humanities Craft distributes its work under [CC BY 4.0](LICENSE). [Third-party libraries and fonts](docs/vendor/VERSIONS.txt) retain their own licenses. The public demo uses a [synthetic example](docs/samples/index.json). The project maintainer confirms CC BY for the [historical demo files](data/historical-samples.json). The catalogue records their sources. External collections linked via IIIF have their own terms.

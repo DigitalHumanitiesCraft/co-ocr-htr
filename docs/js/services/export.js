@@ -11,18 +11,14 @@
 
 import { appState } from '../state.js';
 import { t } from './i18n.js';
-import { alignLines } from '../utils/lineAlign.js';
-import { URL_REVOKE_DELAY } from '../utils/constants.js';
+import { readPage, reconcileLines } from '../pageData.js';
+import { APP_VERSION, URL_REVOKE_DELAY } from '../utils/constants.js';
 
 // Characters XML 1.0 forbids outright. LLM output can contain them, and a single
 // one makes the whole PAGE-XML or TEI file unparseable.
 // eslint-disable-next-line no-control-regex -- matching control characters is the point
 const XML_ILLEGAL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g;
 
-/**
- * Prefix a UTF-8 BOM so editors detect the encoding. JSON gets none, because
- * RFC 8259 forbids it and strict parsers (JSON.parse) reject the file.
- */
 /**
  * Make transcription text safe inside a Markdown table cell. A literal "|"
  * would split the cell, and "<" would let a Markdown renderer interpret
@@ -34,6 +30,10 @@ function markdownCell(value) {
         .replace(/\|/g, '\\|');
 }
 
+/**
+ * Prefix a UTF-8 BOM so editors detect the encoding. JSON gets none, because
+ * RFC 8259 forbids it and strict parsers (JSON.parse) reject the file.
+ */
 function withBom(content, format) {
     return format === 'json' ? content : '﻿' + content;
 }
@@ -93,73 +93,41 @@ class ExportService {
             .filter(line => line !== null);
     }
 
-    /**
-     * Export transcription in specified format
-     * @param {string} format - Export format (txt, json, md)
-     * @param {object} options - Export options
-     * @returns {object} Export result with content and filename
-     */
     export(format, options = {}) {
         const state = appState.getState();
+        const result = this.serializePage(state, format, options);
+        if (!result) throw new Error('No transcription data to export');
 
-        // Check for any transcription data: segments, lines, or raw text
-        const hasSegments = state.transcription.segments?.length > 0;
-        const hasLines = state.transcription.lines?.length > 0;
-        const hasRaw = state.transcription.raw?.trim().length > 0;
+        const { content, mimeType, extension } = result;
+        return { content, mimeType, filename: this.generateFilename(state, extension), format };
+    }
 
-        if (!hasSegments && !hasLines && !hasRaw) {
-            throw new Error('No transcription data to export');
-        }
-
-        const {
-            includeValidation = true,
-            includeMetadata = false
-        } = options;
-
-        let content;
-        let mimeType;
-        let extension;
+    serializePage(state, format, { includeValidation = true, includeMetadata = false } = {}) {
+        const { segments, lines, raw } = state.transcription;
+        if (!segments?.length && !lines?.length && !raw?.trim()) return null;
 
         switch (format) {
             case 'txt':
-                content = this.exportTxt(state);
-                mimeType = 'text/plain';
-                extension = 'txt';
-                break;
+                return { content: this.exportTxt(state), mimeType: 'text/plain', extension: 'txt' };
             case 'json':
-                content = this.exportJson(state, includeValidation, includeMetadata);
-                mimeType = 'application/json';
-                extension = 'json';
-                break;
+                return {
+                    content: this.exportJson(state, includeValidation, includeMetadata),
+                    mimeType: 'application/json', extension: 'json'
+                };
             case 'md':
-                content = this.exportMarkdown(state, includeValidation);
-                mimeType = 'text/markdown';
-                extension = 'md';
-                break;
+                return {
+                    content: this.exportMarkdown(state, includeValidation, includeMetadata),
+                    mimeType: 'text/markdown', extension: 'md'
+                };
             case 'xml':
             case 'pagexml':
-                content = this.exportPageXml(state);
-                mimeType = 'application/xml';
-                extension = 'xml';
-                break;
+                return { content: this.exportPageXml(state), mimeType: 'application/xml', extension: 'xml' };
             case 'tei':
             case 'tei-xml':
-                content = this.exportTei(state);
-                mimeType = 'application/xml';
-                extension = 'tei.xml';
-                break;
+                return { content: this.exportTei(state, includeMetadata), mimeType: 'application/xml', extension: 'tei.xml' };
             default:
                 throw new Error(`Unknown export format: ${format}`);
         }
-
-        const filename = this.generateFilename(state, extension);
-
-        return {
-            content,
-            mimeType,
-            filename,
-            format
-        };
     }
 
     /**
@@ -169,7 +137,7 @@ class ExportService {
         const lines = [];
         const segments = this.getConsistentSegments(state.transcription);
 
-        // Use segments if available, otherwise fall back to lines or raw
+        // Raw text is already represented in segments.
         if (segments.length > 0) {
             segments.forEach(seg => {
                 if (seg.fields) {
@@ -193,9 +161,6 @@ class ExportService {
                     lines.push(line);
                 }
             });
-        } else if (state.transcription.raw?.trim()) {
-            // Use raw text directly
-            return state.transcription.raw.trim();
         }
 
         return lines.join('\n');
@@ -215,12 +180,12 @@ class ExportService {
 
         // Include description if present
         if (state.description?.raw) {
-            data.description = {
-                raw: state.description.raw,
-                customPrompt: state.description.customPrompt || '',
-                model: state.description.model || '',
-                timestamp: state.description.timestamp || null
-            };
+            data.description = { raw: state.description.raw };
+            if (includeMetadata) {
+                data.description.customPrompt = state.description.customPrompt || '';
+                data.description.model = state.description.model || '';
+                data.description.timestamp = state.description.timestamp || null;
+            }
         }
 
         if (includeValidation && state.validation) {
@@ -229,10 +194,12 @@ class ExportService {
                 rules: state.validation.rules || [],
                 llmJudge: state.validation.llmJudge,
                 summary: state.validation.summary || null,
-                timestamp: state.validation.timestamp || null,
-                customPrompt: state.validation.customPrompt || '',
                 pipeline: state.validation.pipeline || null
             };
+            if (includeMetadata) {
+                data.validation.timestamp = state.validation.timestamp || null;
+                data.validation.customPrompt = state.validation.customPrompt || '';
+            }
         }
 
         if (includeMetadata) {
@@ -255,7 +222,7 @@ class ExportService {
     /**
      * Export as Markdown
      */
-    exportMarkdown(state, includeValidation) {
+    exportMarkdown(state, includeValidation, includeMetadata) {
         const lines = [];
         const filename = state.document.filename || 'Transcription';
 
@@ -264,7 +231,7 @@ class ExportService {
         lines.push('');
 
         // Provider info
-        if (state.transcription.provider) {
+        if (includeMetadata && state.transcription.provider) {
             lines.push(`*Transcribed with ${state.transcription.provider} (${state.transcription.model || 'default'})*`);
             lines.push('');
         }
@@ -273,9 +240,11 @@ class ExportService {
         if (state.description?.raw) {
             lines.push('## Image Description');
             lines.push('');
-            lines.push(`*Generated with ${state.description.model || 'Gemini'}*`);
-            lines.push('');
-            if (state.description.customPrompt) {
+            if (includeMetadata && state.description.model) {
+                lines.push(`*Generated with ${state.description.model}*`);
+                lines.push('');
+            }
+            if (includeMetadata && state.description.customPrompt) {
                 lines.push('**Analysis Prompt:**');
                 lines.push(state.description.customPrompt.split('\n').map(l => `> ${l}`).join('\n'));
                 lines.push('');
@@ -293,19 +262,14 @@ class ExportService {
         } else if (state.transcription.lines?.length > 0) {
             // Use raw lines (already markdown table)
             lines.push(...state.transcription.lines);
-        } else if (state.transcription.raw?.trim()) {
-            // Use raw text in a code block for readability
-            lines.push('## Transcription');
-            lines.push('');
-            lines.push('```');
-            lines.push(state.transcription.raw.trim());
-            lines.push('```');
         }
 
         lines.push('');
 
         // Validation notes
-        if (includeValidation && state.validation?.rules?.length > 0) {
+        const rules = state.validation?.rules || [];
+        const review = state.validation?.llmJudge;
+        if (includeValidation && (rules.length || review)) {
             lines.push('## Validation Notes');
             lines.push('');
 
@@ -323,13 +287,13 @@ class ExportService {
             }
 
             // Show custom validation prompt if present
-            if (state.validation.customPrompt) {
+            if (includeMetadata && state.validation.customPrompt) {
                 lines.push('**Expert Prompt:**');
                 lines.push(state.validation.customPrompt.split('\n').map(l => `> ${l}`).join('\n'));
                 lines.push('');
             }
 
-            const issues = state.validation.rules.filter(r =>
+            const issues = rules.filter(r =>
                 r.type === 'warning' || r.type === 'error'
             );
 
@@ -341,14 +305,14 @@ class ExportService {
                         : '';
                     lines.push(`- [${icon}] ${rule.name}${lineInfo}: ${rule.message}`);
                 });
-            } else {
-                lines.push('No issues found.');
+            } else if (rules.length) {
+                lines.push('No rule warnings or errors.');
             }
 
             lines.push('');
 
             // LLM Review
-            if (state.validation.llmJudge) {
+            if (review) {
                 lines.push('### LLM Review');
                 lines.push('');
                 const confidence = {
@@ -356,20 +320,23 @@ class ExportService {
                     certain: 'High Confidence',
                     likely: 'Medium Confidence',
                     uncertain: 'Low Confidence'
-                }[state.validation.llmJudge.confidence] || state.validation.llmJudge.confidence;
+                }[review.confidence] || review.confidence;
 
-                lines.push(`**${confidence}**`);
-                lines.push('');
-                if (state.validation.llmJudge.reasoning) {
-                    lines.push(state.validation.llmJudge.reasoning);
-                    lines.push('');
+                if (confidence) lines.push(`**${confidence}**`, '');
+                if (review.reasoning) lines.push(review.reasoning, '');
+                for (const issue of review.issues || []) {
+                    const line = issue.line ? `Line ${issue.line}: ` : '';
+                    const suggestion = issue.suggestion ? ` -> ${issue.suggestion}` : '';
+                    lines.push(`- ${markdownCell(line + (issue.text || '') + suggestion)}`);
                 }
+                lines.push('');
             }
         }
 
-        // Footer
-        lines.push('---');
-        lines.push(`*Exported ${new Date().toLocaleString()}*`);
+        if (includeMetadata) {
+            lines.push('---');
+            lines.push(`*Exported ${new Date().toLocaleString()}*`);
+        }
 
         return lines.join('\n');
     }
@@ -452,11 +419,9 @@ class ExportService {
 
             // Add text content
             const text = this.escapeXml(segment.text || '');
-            // PAGE-XML imports carry the source conf (or null). Keep it instead of
-            // re-deriving a number from the category, which changed or invented values.
-            const confidence = 'conf' in segment ? segment.conf : this.mapConfidenceToNumber(segment.confidence);
-
-            lines.push(`        <TextEquiv${confidence !== null && confidence !== undefined ? ` conf="${confidence}"` : ''}>`);
+            // A categorical assessment is not a measured PAGE confidence.
+            const conf = Number.isFinite(segment.conf) ? ` conf="${segment.conf}"` : '';
+            lines.push(`        <TextEquiv${conf}>`);
             lines.push(`          <Unicode>${text}</Unicode>`);
             lines.push('        </TextEquiv>');
             lines.push('      </TextLine>');
@@ -539,7 +504,7 @@ class ExportService {
      * Export as TEI-XML (TEI P5 minimal schema)
      * Suitable for integration with digital edition projects
      */
-    exportTei(state) {
+    exportTei(state, includeMetadata) {
         const filename = state.document.filename || 'transcription';
         const segments = this.getConsistentSegments(state.transcription);
         const timestamp = new Date().toISOString();
@@ -573,19 +538,16 @@ class ExportService {
 
                 bodyLines.push(`        <ab n="${index + 1}">${text}${lb}</ab>`);
             });
-        } else if (state.transcription.raw?.trim()) {
-            // Fallback to raw text, split by lines
-            const rawLines = state.transcription.raw.trim().split('\n');
-            rawLines.forEach((line, index) => {
-                const text = this.escapeXml(line);
-                const lb = index < rawLines.length - 1 ? '<lb/>' : '';
-                bodyLines.push(`        <ab n="${index + 1}">${text}${lb}</ab>`);
-            });
         }
 
-        // Provider/model info for respStmt
         const provider = this.escapeXml(state.transcription.provider || 'unknown');
         const model = this.escapeXml(state.transcription.model);
+        const revision = includeMetadata ? `
+    <revisionDesc>
+      <change when="${timestamp.slice(0, 10)}">
+        Transcription created via ${provider}${model ? ` (${model})` : ''}
+      </change>
+    </revisionDesc>` : '';
 
         return `<?xml version="1.0" encoding="UTF-8"?>
 <?xml-model href="http://www.tei-c.org/release/xml/tei/custom/schema/relaxng/tei_all.rng" type="application/xml" schematypens="http://relaxng.org/ns/structure/1.0"?>
@@ -604,16 +566,11 @@ class ExportService {
     </fileDesc>
     <encodingDesc>
       <appInfo>
-        <application ident="coOCR-HTR" version="1.0">
+        <application ident="coOCR-HTR" version="${APP_VERSION}">
           <label>coOCR/HTR Workbench</label>
         </application>
       </appInfo>
-    </encodingDesc>
-    <revisionDesc>
-      <change when="${timestamp.slice(0, 10)}">
-        Transcription created via ${provider}${model ? ` (${model})` : ''}
-      </change>
-    </revisionDesc>
+    </encodingDesc>${revision}
   </teiHeader>
   <text>
     <body>
@@ -640,18 +597,6 @@ ${bodyLines.join('\n')}
     }
 
     /**
-     * Map categorical confidence to numeric value
-     */
-    mapConfidenceToNumber(confidence) {
-        const map = {
-            certain: 0.95,
-            likely: 0.75,
-            uncertain: 0.5
-        };
-        return map[confidence] || null;
-    }
-
-    /**
      * Ensure export uses text that reflects current raw editor content.
      * Keeps structured field exports untouched when `fields` are present.
      * @param {object} transcription
@@ -671,32 +616,12 @@ ${bodyLines.join('\n')}
             return segments;
         }
 
-        // Build segments from raw when no segments exist.
-        if (segments.length === 0) {
-            return rawLines.map((line, index) => ({
-                lineNumber: index + 1,
-                text: line
-            }));
-        }
-
-        // Keep existing metadata, but update line text when out of sync.
-        const segmentTexts = segments.map(seg => seg.text || '');
-        const inSync = segmentTexts.length === rawLines.length &&
-            segmentTexts.every((text, index) => text === rawLines[index]);
-
-        if (inSync) {
+        if (segments.length === rawLines.length &&
+            segments.every((segment, index) => (segment.text || '') === rawLines[index])) {
             return segments;
         }
 
-        const origin = alignLines(segmentTexts, rawLines);
-        return rawLines.map((line, index) => {
-            const previous = segments[origin[index]] || {};
-            return {
-                ...previous,
-                lineNumber: index + 1,
-                text: line
-            };
-        });
+        return reconcileLines(segments, rawLines).segments;
     }
 
     /**
@@ -705,35 +630,33 @@ ${bodyLines.join('\n')}
     segmentsToMarkdownTable(segments, columns) {
         if (!segments || segments.length === 0) return '';
 
-        // Determine columns
-        let headers;
-        if (columns?.length > 0) {
-            headers = columns.map(c => c.label || c.id);
-        } else {
-            // Infer from first segment
-            const firstFields = segments[0]?.fields || {};
-            headers = Object.keys(firstFields);
-            if (headers.length === 0) {
-                headers = ['#', 'Text'];
-            }
-        }
+        // A correction may remove the first row's fields while later rows retain theirs.
+        const headers = columns?.length
+            ? columns.map(c => c.label || c.id)
+            : [...new Set(segments.flatMap(segment => Object.keys(segment.fields || {})))];
+        const numbered = headers.length === 0;
+        if (numbered) headers.push('#', 'Text');
 
         const lines = [];
 
         // Header row
-        lines.push(`| ${headers.join(' | ')} |`);
+        lines.push(`| ${headers.map(markdownCell).join(' | ')} |`);
         lines.push(`| ${headers.map(() => '---').join(' | ')} |`);
 
         // Data rows
         segments.forEach((seg, idx) => {
             let cells;
             if (seg.fields && Object.keys(seg.fields).length > 0) {
-                cells = headers.map(h => {
-                    const key = h.toLowerCase().replace(/\s+/g, '_');
-                    return seg.fields[key] || seg.fields[h] || '';
+                cells = headers.map((header, i) => {
+                    const key = columns?.[i]?.id ?? header;
+                    const normalized = header.toLowerCase().replace(/\s+/g, '_');
+                    return seg.fields[key] ?? seg.fields[normalized] ?? seg.fields[header] ?? '';
                 });
-            } else {
+            } else if (numbered) {
                 cells = [idx + 1, seg.text || ''];
+            } else {
+                // Corrected text is a single reading. Don't guess its original column breaks.
+                cells = headers.map((_, i) => i === 0 ? seg.text : '');
             }
             lines.push(`| ${cells.map(markdownCell).join(' | ')} |`);
         });
@@ -831,7 +754,6 @@ ${bodyLines.join('\n')}
 
         const state = appState.getState();
         const pages = state.pages || [];
-        const pageTranscriptions = state.pageTranscriptions || {};
 
         if (pages.length === 0) {
             throw new Error('No pages to export');
@@ -849,38 +771,10 @@ ${bodyLines.join('\n')}
 
         for (let i = 0; i < pages.length; i++) {
             const page = pages[i];
-            const transcription = pageTranscriptions[page.id];
-
-            // Skip pages without transcription
-            if (!transcription?.raw && !transcription?.segments?.length) {
-                continue;
-            }
-
-            // Create temporary state for this page's export
-            const pageState = {
-                document: {
-                    filename: page.filename,
-                    width: page.width,
-                    height: page.height
-                },
-                transcription: {
-                    raw: transcription.raw || '',
-                    segments: transcription.segments || [],
-                    pageRegions: transcription.pageRegions || [],
-                    pageImage: transcription.pageImage,
-                    readingOrder: transcription.readingOrder || [],
-                    lines: transcription.lines || [],
-                    provider: transcription.provider || '',
-                    model: transcription.model || ''
-                },
-                validation: state.batchValidations.find(v => v.pageIndex === i)?.validation || null,
-                regions: transcription.regions || [],
-                image: { width: page.width, height: page.height }
-            };
-
-            // Generate content for this page
-            const content = this._exportPageContent(format, pageState, options);
-            const extension = this._getExtension(format);
+            if (!state.pageTranscriptions?.[page.id]) continue;
+            const result = this.serializePage(readPage(state, i), format, options);
+            if (!result) continue;
+            const { content, extension } = result;
             const baseName = fileBaseName(page.filename, `page_${i + 1}`);
             let name = baseName;
             for (let n = 2; usedNames.has(name.toLowerCase()); n++) name = `${baseName}_${n}`;
@@ -903,7 +797,7 @@ ${bodyLines.join('\n')}
             exportedPages: files.length,
             files,
             tool: 'coOCR/HTR',
-            version: '2.1'
+            version: APP_VERSION
         };
         folder.file('manifest.json', JSON.stringify(manifest, null, 2));
 
@@ -915,52 +809,6 @@ ${bodyLines.join('\n')}
         this.download(blob, zipFilename, 'application/zip');
 
         return { filename: zipFilename, pageCount: files.length, saveError };
-    }
-
-    /**
-     * Export content for a single page (used by ZIP export)
-     * @param {string} format - Export format
-     * @param {object} pageState - Page-specific state
-     * @param {object} options - Export options
-     * @returns {string} Exported content
-     */
-    _exportPageContent(format, pageState, options) {
-        const { includeValidation = true } = options;
-
-        switch (format) {
-            case 'txt':
-                return this.exportTxt(pageState);
-            case 'json':
-                return this.exportJson(pageState, includeValidation, false);
-            case 'md':
-                return this.exportMarkdown(pageState, includeValidation);
-            case 'xml':
-            case 'pagexml':
-                return this.exportPageXml(pageState);
-            case 'tei':
-            case 'tei-xml':
-                return this.exportTei(pageState);
-            default:
-                return pageState.transcription?.raw || '';
-        }
-    }
-
-    /**
-     * Get file extension for format
-     * @param {string} format - Export format
-     * @returns {string} File extension
-     */
-    _getExtension(format) {
-        switch (format) {
-            case 'txt': return 'txt';
-            case 'json': return 'json';
-            case 'md': return 'md';
-            case 'xml':
-            case 'pagexml': return 'xml';
-            case 'tei':
-            case 'tei-xml': return 'tei.xml';
-            default: return 'txt';
-        }
     }
 }
 

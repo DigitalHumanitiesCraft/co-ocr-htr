@@ -230,7 +230,7 @@ class TranscriptionManager {
 
         // Thinking panel support (declared outside try for catch access)
         const supportsThinking = FEATURE_FLAGS.thinkingPanel &&
-            llmService._supportsThinking(llmService.activeProvider);
+            llmService.supportsThinking(llmService.activeProvider);
 
         try {
             // Get image as base64 (without data URL prefix)

@@ -5,7 +5,7 @@
 
 // Bumping the version makes browsers install this worker and drop the old cache.
 const CACHE_PREFIX = 'coocr:' + self.registration.scope + ':';
-const CACHE_VERSION = CACHE_PREFIX + 'v16';
+const CACHE_VERSION = CACHE_PREFIX + 'v17';
 
 // Static assets to cache on install
 const STATIC_ASSETS = [
@@ -32,12 +32,20 @@ const STATIC_ASSETS = [
     // JavaScript - Main
     './js/main.js',
     './js/state.js',
+    './js/pageData.js',
+    './js/sessionData.js',
     './js/editor.js',
     './js/viewer.js',
     './js/pwa.js',
     // JavaScript - Services
     './js/services/storage.js',
     './js/services/llm.js',
+    './js/services/llm-transport.js',
+    './js/services/llm-streams.js',
+    './js/services/llm-error.js',
+    './js/services/llm-review.js',
+    './js/services/page-import.js',
+    './js/services/provider-connection.js',
     './js/services/llm-prompts.js',
     './js/services/llm-providers.js',
     './config/instance.json',
@@ -51,6 +59,10 @@ const STATIC_ASSETS = [
     './js/services/parsers/mets-xml.js',
     // JavaScript - Components
     './js/components/dialogs.js',
+    './js/components/projects.js',
+    './js/components/export-dialog.js',
+    './js/components/model-dialog.js',
+    './js/components/iiif-dialog.js',
     './js/components/upload.js',
     './js/components/transcription.js',
     './js/components/description.js',

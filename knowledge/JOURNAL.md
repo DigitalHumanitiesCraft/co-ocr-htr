@@ -13,7 +13,13 @@ Chronological record of design decisions, problem analyses, and architectural ch
 
 ## Open
 
-Maintenance covers correction and export without provider credentials. Keep historical samples out of reader builds while their reuse terms remain undocumented. The [maintenance notes](IMPROVEMENTS.md) distinguish those questions from optional research and the operational limits of the editor.
+See the [maintenance notes](IMPROVEMENTS.md) for the limits of browser storage, line assignment and downstream interoperability. The correction workflow and its regression checks require no provider account.
+
+## 2026-12-25 | Module boundaries and export fidelity
+
+The [architecture](ARCHITECTURE.md) separates project and model dialogs, provider transport, stream parsing and page state. Upload and the demo use the same PAGE import. The [data schema](DATA-SCHEMA.md) describes how single downloads and ZIP entries share serialization. Edited lines lose obsolete confidence values. Custom prompts in JSON and Markdown require explicit metadata selection. TEI and ZIP identify the application with the version in the package manifest.
+
+The project maintainer confirmed CC BY for the demo material. This supersedes the earlier missing-terms note for the [historical demo files](../data/historical-samples.json). The external IIIF collection remains a link.
 
 ## 2026-12-25 | Correction and reuse
 
