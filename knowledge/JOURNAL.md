@@ -15,6 +15,17 @@ Chronological record of design decisions, problem analyses, and architectural ch
 
 See the [maintenance notes](IMPROVEMENTS.md) for the limits of browser storage, line assignment and downstream interoperability. The correction workflow and its regression checks require no provider account.
 
+## 2026-12-25 | Specification with epics and user stories
+
+The operator asked for epics and user stories following Scholar-Centred Design in the specification of every project. The new [specification](specification.md) derives personas and stories from the sources, tasks and method recorded in this repository and links existing documents for functions and decisions.
+
+- All stories are proposals by the agent. No researcher has confirmed them, and an occasion for adopting them is open.
+- Each story was compared with the code and tests by reading. No test was run for this entry.
+- The comparison found two needs the editor does not meet, a record of how a reading came about and a comparison with an independent reading.
+- It also found that rule findings lead only to the first line concerned, that imported recognition scores are not shown, and that project rules do not reach the default review.
+- The German help recommends the marker `[unleserlich]`, which rules and TEI export did not recognise. Both now treat it like `[illegible]`, with a test each.
+- The gradual, the Arabic periodicals and the image description have no story, because no research need for them is documented.
+
 ## 2026-12-25 | Release review findings
 
 An independent release review reported nine findings. Each was reproduced before the change.

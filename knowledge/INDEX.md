@@ -15,6 +15,7 @@ For a first correction without credentials, follow the [ledger exercise](../READ
 | Question | Where to look |
 |---|---|
 | Who checks the transcription and what counts as a usable result? | [Project goals](VISION.md) and [method](METHODOLOGY.md) |
+| Which researchers is the editor for, what do they need and which needs are still unmet? | [Specification](specification.md) with requirements, epics and user stories |
 | What survives a PAGE XML round trip? | [Data structures and export](DATA-SCHEMA.md) |
 | Which checks run locally and how should a reader interpret a suggestion? | [Validation](VALIDATION.md) and the [optional staged review](HTR-POSTPROCESSING.md), disabled by default |
 | Where do documents and credentials go? | [Storage and provider access](SECURITY.md) |
