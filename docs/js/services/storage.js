@@ -582,45 +582,6 @@ class StorageService {
   }
 
   // ============================================
-  // Validation Provider Config (localStorage)
-  // ============================================
-
-  /**
-   * Load validation provider configuration
-   * @returns {Promise<object|null>} { provider, model } or null if not configured
-   */
-  async loadValidationProviderConfig() {
-    const settings = this.loadSettings();
-    if (!settings.validationProvider) return null;
-    return {
-      provider: settings.validationProvider,
-      model: settings.validationModel || null
-    };
-  }
-
-  /**
-   * Save validation provider configuration
-   * @param {string} provider - Provider name
-   * @param {string} model - Model name (optional)
-   */
-  saveValidationProviderConfig(provider, model = null) {
-    const settings = this.loadSettings();
-    settings.validationProvider = provider;
-    settings.validationModel = model;
-    this.saveSettings(settings);
-  }
-
-  /**
-   * Clear validation provider configuration
-   */
-  clearValidationProviderConfig() {
-    const settings = this.loadSettings();
-    delete settings.validationProvider;
-    delete settings.validationModel;
-    this.saveSettings(settings);
-  }
-
-  // ============================================
   // Storage Quota Management
   // ============================================
 

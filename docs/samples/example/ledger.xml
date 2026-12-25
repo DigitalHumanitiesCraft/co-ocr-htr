@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PcGts xmlns="http://schema.primaresearch.org/PAGE/gts/pagecontent/2019-07-15">
+  <Metadata>
+    <Creator>coOCR/HTR synthetic example</Creator>
+    <Created>2026-12-25T00:00:00Z</Created>
+    <LastChange>2026-12-25T00:00:00Z</LastChange>
+  </Metadata>
+  <Page imageFilename="ledger.png" imageWidth="1200" imageHeight="940">
+    <TextRegion id="ledger">
+      <Coords points="90,60 1120,60 1120,860 90,860"/>
+      <TextLine id="line_1">
+        <Coords points="110,69 714,69 714,162 110,162"/>
+        <TextEquiv><Unicode>SEFD LEDGER</Unicode></TextEquiv>
+      </TextLine>
+      <TextLine id="line_2">
+        <Coords points="110,185 419,185 419,255 110,255"/>
+        <TextEquiv><Unicode>April 17, 1892</Unicode></TextEquiv>
+      </TextLine>
+      <TextLine id="line_3">
+        <Coords points="110,330 1062,330 1062,400 110,400"/>
+        <TextEquiv><Unicode>Wheat                  16 bags</Unicode></TextEquiv>
+      </TextLine>
+      <TextLine id="line_4">
+        <Coords points="110,435 1062,435 1062,505 110,505"/>
+        <TextEquiv><Unicode>Oats                   12 bags</Unicode></TextEquiv>
+      </TextLine>
+      <TextLine id="line_5">
+        <Coords points="110,540 1062,540 1062,610 110,610"/>
+        <TextEquiv><Unicode>BarIey                  8 bags</Unicode></TextEquiv>
+      </TextLine>
+      <TextLine id="line_6">
+        <Coords points="110,645 1062,645 1062,715 110,715"/>
+        <TextEquiv><Unicode>Rye                     4 bags</Unicode></TextEquiv>
+      </TextLine>
+      <TextLine id="line_7">
+        <Coords points="110,780 1062,780 1062,850 110,850"/>
+        <TextEquiv><Unicode>Total                  40 bags</Unicode></TextEquiv>
+      </TextLine>
+    </TextRegion>
+  </Page>
+</PcGts>

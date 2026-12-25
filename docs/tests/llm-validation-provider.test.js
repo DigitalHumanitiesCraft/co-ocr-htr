@@ -80,42 +80,57 @@ describe('Validation Provider Configuration', () => {
       expect(llmService._callGemini).toHaveBeenCalled();
     });
 
-    test('should use automatic fallback when OCR-only and no explicit validation provider', async () => {
-      // Set OCR-only model
-      llmService.setProvider('mistral');
-      llmService.setModel('mistral-ocr-latest');
-
-      // Configure fallback provider
-      llmService.setApiKey('gemini', 'fallback-key');
-
-      // Mock _callGemini
-      llmService._callGemini = vi.fn().mockResolvedValue('{"confidence": "confident", "summary": "Looks good", "issues": []}');
-
-      const result = await llmService.validate('test text');
-      expect(result.fallbackUsed).toBeDefined();
-      expect(result.fallbackUsed.provider).toBe('gemini');
+    test.each([
+      ['ollama', 'deepseek-ocr'],
+      ['mistral', 'mistral-ocr-latest'],
+      ['azure-mistral', 'mistral-ocr-latest']
+    ])('does not send %s text to another provider based on stored keys', async (provider, model) => {
+      llmService.setProvider(provider);
+      llmService.setModel(model);
+      llmService.setApiKey('gemini', 'stored-key');
+      const request = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected request'));
+      try {
+        expect(llmService.canValidate()).toBe(false);
+        await expect(llmService.validate('test')).rejects.toThrow('Select a validation model');
+        expect(request).not.toHaveBeenCalled();
+      } finally {
+        request.mockRestore();
+      }
     });
 
-    test('should use ollama fallback when OCR-only in ollama and no cloud providers', async () => {
-      // Set OCR-only model with Ollama
+    test('uses the default local URL exactly once for a separate Ollama validator', async () => {
+      llmService.setProvider('mistral');
+      llmService.setValidationProvider('ollama', 'llama3.2');
+      const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        Response.json({ response: '{"confidence":"confident","issues":[]}' })
+      );
+      try {
+        await llmService.validate('test');
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(request.mock.calls[0][0]).toBe('http://localhost:11434/api/generate');
+      } finally {
+        request.mockRestore();
+      }
+    });
+
+    test('switching to Ollama clears the previous selection and allows explicit local validation', async () => {
+      llmService.setValidationProvider('gemini');
       llmService.setProvider('ollama');
       llmService.setModel('deepseek-ocr');
-
-      // Clear all cloud API keys to test Ollama fallback
-      llmService.providers.gemini.apiKey = null;
-      llmService.providers.openai.apiKey = null;
-      llmService.providers.anthropic.apiKey = null;
-
-      // Mock Ollama fallback call
-      llmService._callOllama = vi.fn().mockResolvedValue('{"confidence": "confident", "summary": "Looks good", "issues": []}');
-
-      // Don't configure any validation provider
-      llmService.clearValidationProvider();
-
+      expect(llmService.getValidationProvider()).toBeNull();
+      llmService.setValidationProvider('ollama', 'llama3.2');
+      expect(llmService.canValidate()).toBe(true);
+      llmService._callOllama = vi.fn().mockResolvedValue('{"confidence":"confident","issues":[]}');
       const result = await llmService.validate('test');
-      expect(result.fallbackUsed).toBeDefined();
-      expect(result.fallbackUsed.provider).toBe('ollama');
-      expect(result.fallbackUsed.model).toBe('llama3.2');
+      expect(result.validationProvider).toMatchObject({ provider: 'ollama', model: 'llama3.2' });
+    });
+
+    test('clears transcription and validation keys in memory', () => {
+      llmService.setApiKey('gemini', 'test-key');
+      llmService.setValidationApiKey('openai', 'validation-key');
+      llmService.clearApiKeys();
+      expect(llmService.hasApiKey()).toBe(false);
+      expect(llmService.getValidationApiKey('openai')).toBeNull();
     });
 
     test('should use active provider when not OCR-only and no explicit validation provider', async () => {

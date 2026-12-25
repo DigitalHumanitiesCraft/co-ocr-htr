@@ -4,13 +4,20 @@
  * Usage: node scripts/serve.js [port]
  */
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { realpath, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { extname, join, sep } from 'node:path';
+import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const port = Number(process.argv[2]) || 3210;
+const ROOT = await realpath(fileURLToPath(new URL('..', import.meta.url)));
+const port = Number(process.argv[2] ?? 3210);
+const PUBLIC_FILES = new Set([
+    '/assets/logo.png', '/assets/logo-icon.png',
+    '/index.html', '/about.html', '/help.html', '/manifest.json',
+    '/sw.js', '/favicon.svg', '/config/instance.json',
+    '/samples/index.json', '/samples/example/ledger.png', '/samples/example/ledger.xml',
+]);
+const PUBLIC_ASSET = /^\/(css|i18n|js|vendor)\/([\w-]+\/)*[\w-][\w.-]*$/;
 
 const TYPES = {
     '.html': 'text/html; charset=utf-8',
@@ -27,14 +34,17 @@ const TYPES = {
 const server = createServer(async (req, res) => {
     try {
         const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
-        const file = join(ROOT, path.endsWith('/') ? `${path}index.html` : path);
-        if (!file.startsWith(ROOT.endsWith(sep) ? ROOT : ROOT + sep) || !(await stat(file)).isFile()) throw new Error('Not a file');
+        const name = path === '/' ? '/index.html' : path;
+        if (!PUBLIC_FILES.has(name) && !PUBLIC_ASSET.test(name)) throw new Error('Private path');
+        const file = join(ROOT, name);
+        // A symlink in a public asset directory must not expose a private file.
+        if (await realpath(file) !== file || !(await stat(file)).isFile()) throw new Error('Not a file');
         res.writeHead(200, { 'Content-Type': TYPES[extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+        if (req.method === 'HEAD') return res.end();
         createReadStream(file).on('error', () => res.destroy()).pipe(res);
     } catch {
         res.writeHead(404).end('Not found');
     }
 });
 
-// The folder may hold config.local.js with API keys, so only this machine may connect
-server.listen(port, 'localhost', () => console.log(`Serving docs/ at http://localhost:${port}`));
+server.listen(port, 'localhost', () => console.log(`Serving coOCR/HTR at http://localhost:${server.address().port}`));

@@ -278,10 +278,11 @@ class ValidationPanel {
 
         if (!llmModeHint) return;
 
-        const hasApiKey = llmService.hasApiKey();
+        const canValidate = llmService.canValidate();
 
-        if (hasApiKey) {
-            llmModeHint.textContent = t('dynamic.apiCallPerPage');
+        if (canValidate) {
+            const provider = llmService.getValidationProvider()?.name || llmService.getProviderConfig().name;
+            llmModeHint.textContent = t('dynamic.apiCallPerPage') + ' (' + provider + ')';
             if (llmModeItem) llmModeItem.classList.remove('disabled');
             if (enableLLMCheckbox?.disabled) {
                 // It was unchecked only because no key existed; restore the default,
@@ -464,25 +465,26 @@ class ValidationPanel {
         this.renderLoading();
 
         // Thinking panel support (declared outside try for catch access)
-        const supportsThinking = FEATURE_FLAGS.thinkingPanel &&
-            llmService._supportsThinking(llmService.activeProvider);
+        const review = llmService.getValidationProvider();
+        const provider = review?.provider || llmService.activeProvider;
+        const supportsThinking = FEATURE_FLAGS.thinkingPanel && llmService._supportsThinking(provider);
 
         try {
             // Get options from dialog checkboxes
             const options = this.getValidationOptions();
 
             // Override LLM option if no API key
-            if (!llmService.hasApiKey()) {
+            if (!llmService.canValidate()) {
                 options.includeLLM = false;
             }
 
             // Emit thinking start when LLM review is included
-            const willUseLLM = options.includeLLM && llmService.hasApiKey();
+            const willUseLLM = options.includeLLM && llmService.canValidate();
             if (supportsThinking && willUseLLM) {
                 appState.emitThinkingStart({
                     operation: 'validation',
-                    provider: llmService.activeProvider,
-                    model: llmService.getCurrentModel()
+                    provider,
+                    model: review?.model || llmService.getCurrentModel()
                 });
             }
             const thinkingStartTime = Date.now();
@@ -583,7 +585,7 @@ class ValidationPanel {
         }
 
         // Override LLM option if no API key
-        if (!llmService.hasApiKey()) {
+        if (!llmService.canValidate()) {
             options.includeLLM = false;
         }
 
@@ -811,8 +813,8 @@ class ValidationPanel {
     renderLLMCards(llmResult) {
         if (!llmResult) {
             this.syncIssueApplyState(null);
-            const hasApiKey = llmService.hasApiKey();
-            if (!hasApiKey) {
+            const canValidate = llmService.canValidate();
+            if (!canValidate) {
                 return `<p class="text-muted text-xs">${t('dynamic.configureLLMAlt')}</p>`;
             }
             return `<p class="text-muted text-xs">${t('dynamic.runValidationLLM')}</p>`;

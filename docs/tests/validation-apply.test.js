@@ -8,7 +8,7 @@ vi.mock('../js/services/validation.js', () => ({
 
 vi.mock('../js/services/llm.js', () => ({
   llmService: {
-    hasApiKey: vi.fn(() => true)
+    canValidate: vi.fn(() => true)
   },
   ISSUE_TYPES: {
     spelling: {

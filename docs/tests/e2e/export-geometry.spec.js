@@ -15,7 +15,7 @@ test('warns about lines exported without Coords', async ({ page }) => {
 
     await page.evaluate(async () => {
         const { samplesService } = await import('./js/services/samples.js');
-        await samplesService.loadSample('wecker-p015');
+        await samplesService.loadSample('seed-ledger');
     });
     const editor = page.locator('#transcriptionText');
     await expect(editor).toBeVisible();

@@ -4,7 +4,8 @@
  */
 
 // Bumping the version makes browsers install this worker and drop the old cache.
-const CACHE_VERSION = 'coocr-v12';
+const CACHE_PREFIX = 'coocr:' + self.registration.scope + ':';
+const CACHE_VERSION = CACHE_PREFIX + 'v13';
 
 // Static assets to cache on install
 const STATIC_ASSETS = [
@@ -13,6 +14,9 @@ const STATIC_ASSETS = [
     './help.html',
     './about.html',
     './manifest.json',
+    './samples/index.json',
+    './samples/example/ledger.png',
+    './samples/example/ledger.xml',
     './favicon.svg',
     // CSS
     './css/variables.css',
@@ -79,14 +83,7 @@ const STATIC_ASSETS = [
     './vendor/fonts/jetbrains-mono-latin-wght-normal.woff2'
 ];
 
-// API endpoints that should never be cached
-const API_HOSTS = [
-    'generativelanguage.googleapis.com',
-    'api.openai.com',
-    'api.anthropic.com',
-    'api.mistral.ai',
-    'localhost:11434'  // Ollama
-];
+const assetURLs = new Set(STATIC_ASSETS.map(path => new URL(path, self.registration.scope).href));
 
 /**
  * Install event - cache static assets
@@ -104,9 +101,6 @@ self.addEventListener('install', event => {
                 console.log('[SW] Static assets cached');
                 return self.skipWaiting();
             })
-            .catch(error => {
-                console.error('[SW] Failed to cache assets:', error);
-            })
     );
 });
 
@@ -121,7 +115,8 @@ self.addEventListener('activate', event => {
             .then(cacheNames => {
                 return Promise.all(
                     cacheNames
-                        .filter(name => name !== CACHE_VERSION)
+                        .filter(name => /^coocr-v\d+$/.test(name) ||
+                            (name.startsWith(CACHE_PREFIX) && name !== CACHE_VERSION))
                         .map(name => {
                             console.log('[SW] Deleting old cache:', name);
                             return caches.delete(name);
@@ -139,42 +134,16 @@ self.addEventListener('activate', event => {
  * Fetch event - serve from network, fall back to cache when offline
  */
 self.addEventListener('fetch', event => {
-    const url = new URL(event.request.url);
-
-    // Skip API calls - let them go to network (url.host includes port for localhost:11434)
-    if (API_HOSTS.some(host => url.host.includes(host))) {
-        return;
-    }
-
-    // Skip cross-origin requests (IIIF, external resources)
-    if (url.origin !== self.location.origin) {
-        return;
-    }
-
-    // Skip non-GET requests
-    if (event.request.method !== 'GET') {
-        return;
-    }
+    // Never cache projects, credentials, API requests or neighbouring sites.
+    if (event.request.method !== 'GET' || !assetURLs.has(event.request.url)) return;
 
     // Network first, cache only as offline fallback. Cache-first kept serving
     // the modules of the first visit after every later deploy.
     event.respondWith(
         fetch(event.request)
-            .then(networkResponse => {
-                if (networkResponse && networkResponse.status === 200) {
-                    const responseToCache = networkResponse.clone();
-                    caches.open(CACHE_VERSION)
-                        .then(cache => cache.put(event.request, responseToCache));
-                }
-                return networkResponse;
-            })
             .catch(async () => {
-                const cached = await caches.match(event.request);
-                if (cached) return cached;
-                if (event.request.headers.get('accept')?.includes('text/html')) {
-                    return caches.match('./index.html');
-                }
-                return Response.error();
+                const cache = await caches.open(CACHE_VERSION);
+                return (await cache.match(event.request)) || Response.error();
             })
     );
 });

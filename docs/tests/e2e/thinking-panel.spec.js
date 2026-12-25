@@ -10,7 +10,7 @@
 import { test, expect } from './fixtures.js';
 
 /**
- * Load the wecker-p015 sample so the validation panel area is visible.
+ * Load the seed-ledger sample so the validation panel area is visible.
  */
 async function loadSampleAndWait(page) {
     // Without this, the startup dialogs (welcome overlay, restore prompt) race
@@ -27,7 +27,7 @@ async function loadSampleAndWait(page) {
         const { samplesService } = await import('/js/services/samples.js');
         const { appState } = await import('/js/state.js');
         await appState.ensureProject('E2E Thinking Test');
-        await samplesService.loadSample('wecker-p015');
+        await samplesService.loadSample('seed-ledger');
     });
 
     await page.waitForSelector('#transcriptionText');

@@ -10,18 +10,19 @@ import { join } from 'node:path';
 // Vitest runs from docs/ (vitest.config.js); import.meta.url is not a file URL under jsdom
 const SW_SOURCE = readFileSync(join(process.cwd(), 'sw.js'), 'utf8');
 
-function loadWorker({ cached, network }) {
+function loadWorker({ cached = null, network = async () => null } = {}) {
   const listeners = {};
-  const cache = { put: vi.fn(), addAll: vi.fn() };
+  const cache = { match: vi.fn(async () => cached), addAll: vi.fn() };
   const env = {
     self: {
       location: { origin: 'https://example.org' },
+      registration: { scope: 'https://example.org/' },
       addEventListener: (type, fn) => { listeners[type] = fn; },
       skipWaiting: vi.fn(),
       clients: { claim: vi.fn() }
     },
     caches: {
-      match: vi.fn(async () => cached),
+      delete: vi.fn(),
       open: vi.fn(async () => cache),
       keys: vi.fn(async () => [])
     },
@@ -31,7 +32,7 @@ function loadWorker({ cached, network }) {
   new Function('self', 'caches', 'fetch', 'Response', 'console', SW_SOURCE)(
     env.self, env.caches, env.fetch, env.Response, { log() {}, error() {} }
   );
-  return { listeners, env };
+  return { listeners, env, cache };
 }
 
 function fire(listeners, url) {
@@ -73,6 +74,31 @@ describe('service worker fetch', () => {
       if (rel === './') continue;
       expect(existsSync(join(process.cwd(), rel)), `missing precache asset ${rel}`).toBe(true);
     }
+  });
+
+  it('ignores legacy key files, user files and nearby sites', () => {
+    const { listeners } = loadWorker();
+    for (const path of ['config.local.js', 'project.xml', 'site/js/main.js', 'js/main.js?key=private']) {
+      expect(fire(listeners, 'https://example.org/' + path)).toBeUndefined();
+    }
+  });
+
+  it('preserves caches of other sites and installations', async () => {
+    const { listeners, env } = loadWorker();
+    env.caches.keys.mockResolvedValue(['notes', 'coocr-v12', 'coocr:https://example.org/other/:v1', 'coocr:https://example.org/:v1']);
+    let activation;
+    listeners.activate({ waitUntil(task) { activation = task; } });
+    await activation;
+    expect(env.caches.delete.mock.calls.flat()).toEqual(['coocr-v12', 'coocr:https://example.org/:v1']);
+  });
+
+  it('rejects an incomplete installation before activating it', async () => {
+    const { listeners, env, cache } = loadWorker();
+    cache.addAll.mockRejectedValue(new Error('missing asset'));
+    let installation;
+    listeners.install({ waitUntil(task) { installation = task; } });
+    await expect(installation).rejects.toThrow('missing asset');
+    expect(env.self.skipWaiting).not.toHaveBeenCalled();
   });
 
   it('should skip API hosts including Ollama with port and Mistral', () => {

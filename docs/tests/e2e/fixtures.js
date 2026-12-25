@@ -1,10 +1,4 @@
-/**
- * Shared Playwright test with a safety net: the dev server serves docs/, where
- * a gitignored config.local.js may hold real API keys that the app loads on
- * start. Every spec imports `test` from here so that file is never served and
- * no request reaches an LLM provider. Specs that need provider responses mock
- * them with their own page.route, which takes precedence over these routes.
- */
+// Block legacy key files and provider traffic even if the development server changes.
 import { test as base, expect } from '@playwright/test';
 
 const LLM_HOSTS = [

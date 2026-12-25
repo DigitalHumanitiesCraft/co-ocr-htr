@@ -29,7 +29,7 @@ describe('updateLLMModeHint', () => {
       <p id="llmModeHint"></p>
       <input type="checkbox" id="enableLLM" checked>
     `;
-    const hasKey = vi.spyOn(llmService, 'hasApiKey').mockReturnValue(false);
+    const hasKey = vi.spyOn(llmService, 'canValidate').mockReturnValue(false);
     validationPanel.updateLLMModeHint();
     expect(document.getElementById('enableLLM').checked).toBe(false);
 
@@ -46,7 +46,7 @@ describe('updateLLMModeHint', () => {
       <p id="llmModeHint"></p>
       <input type="checkbox" id="enableLLM">
     `;
-    vi.spyOn(llmService, 'hasApiKey').mockReturnValue(true);
+    vi.spyOn(llmService, 'canValidate').mockReturnValue(true);
     validationPanel.updateLLMModeHint();
     expect(document.getElementById('enableLLM').checked).toBe(false);
   });

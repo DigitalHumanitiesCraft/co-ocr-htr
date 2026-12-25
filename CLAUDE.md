@@ -50,7 +50,6 @@ co-ocr-htr/
 │   ├── index.html         # Main application
 │   ├── about.html, help.html # Static pages (css/pages.css)
 │   ├── sw.js, manifest.json  # PWA service worker and manifest
-│   ├── config.local.example.js # Template for the ignored config.local.js with local API keys
 │   ├── css/               # styles.css imports variables, base, layout, components,
 │   │                      # viewer, editor, validation, dialogs
 │   ├── js/

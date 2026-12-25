@@ -37,6 +37,27 @@ const SOURCE_XML = `<?xml version="1.0" encoding="UTF-8"?>
   </Page>
 </PcGts>`;
 
+it('keeps blank lines and uses word text before glyphs without borrowing word geometry', () => {
+  const source = SOURCE_XML
+    .replace('<TextEquiv><Unicode>Lieber Freund</Unicode></TextEquiv>', '')
+    .replace(/<Coords points="150,300.*?<\/TextEquiv>/s, `
+      <Word id="w1"><Coords points="815,529 815,589 1667,589 1667,529"/>
+        <Glyph id="g1"><TextEquiv><Unicode>B</Unicode></TextEquiv></Glyph>
+        <TextEquiv><Unicode>BASILIENSIS</Unicode></TextEquiv>
+      </Word>
+      <Word id="w2">
+        <Glyph id="g2"><TextEquiv><Unicode>I</Unicode></TextEquiv></Glyph>
+        <Glyph id="g3"><TextEquiv><Unicode>O</Unicode></TextEquiv></Glyph>
+      </Word>`);
+  const parser = new PageXMLParser();
+  const { segments } = parser.parse(source);
+  const state = { document: { filename: 'brief.jpg' }, transcription: { segments } };
+  const result = parser.parse(new ExportService().exportPageXml(state));
+  expect(result.segments.map(line => line.text)).toEqual(['', 'BASILIENSIS IO', 'aus Baltimore']);
+  expect(result.segments[0].polygon).toBe('150,200 1850,200 1850,280 150,280');
+  expect(result.segments[1].polygon).toBe('');
+});
+
 describe('PAGE-XML lines containing a pipe', () => {
   it('should export the line text unchanged instead of splitting it into table cells', () => {
     const xml = SOURCE_XML.replace('ich schreibe Dir heute', 'ich schreibe | Dir heute');

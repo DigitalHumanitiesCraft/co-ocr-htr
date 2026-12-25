@@ -17,10 +17,13 @@ export async function initPWA() {
         if (isLocalhost) {
             try {
                 const regs = await navigator.serviceWorker.getRegistrations();
-                await Promise.all(regs.map(reg => reg.unregister()));
+                const scope = new URL('./', window.location.href).href;
+                const own = regs.filter(reg => reg.scope === scope &&
+                    [reg.active, reg.installing, reg.waiting].some(worker => worker?.scriptURL === scope + 'sw.js'));
+                await Promise.all(own.map(reg => reg.unregister()));
                 if ('caches' in window) {
                     const keys = await caches.keys();
-                    await Promise.all(keys.filter(k => k.startsWith('coocr-')).map(k => caches.delete(k)));
+                    await Promise.all(keys.filter(k => k.startsWith('coocr:' + scope + ':') || /^coocr-v\d+$/.test(k)).map(k => caches.delete(k)));
                 }
             } catch {
                 // Ignore cleanup failures in restricted contexts

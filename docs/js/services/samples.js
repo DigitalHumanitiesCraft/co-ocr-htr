@@ -125,40 +125,30 @@ class SamplesService {
         // Get image dimensions
         const dimensions = await this.getImageDimensions(dataUrl);
 
-        // Ensure project exists (auto-creates from sample name)
-        await appState.ensureProject(sample.name || file.name);
+        // Validate the complete example before replacing the current project.
+        let parsed;
+        if (sample.pageXml) {
+            const response = await fetch(SAMPLES_BASE + sample.pageXml, {
+                signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
+            });
+            if (!response.ok) throw new Error('PAGE XML unavailable (' + response.status + ')');
+            parsed = pageXMLParser.parse(await response.text());
+            if (!parsed.segments.length) throw new Error('No text lines in sample PAGE XML');
+        }
 
-        // Set document state
+        await appState.ensureProject(sample.name || file.name);
         appState.setDocument(file, dataUrl);
         appState.setImageDimensions(dimensions.width, dimensions.height);
-
-        // Load PAGE-XML if available
-        if (sample.pageXml) {
-            try {
-                const xmlUrl = `${SAMPLES_BASE}${sample.pageXml}`;
-                const xmlResponse = await fetch(xmlUrl, {
-                    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
-                });
-                if (xmlResponse.ok) {
-                    const xmlContent = await xmlResponse.text();
-                    const parsed = pageXMLParser.parse(xmlContent);
-
-                    if (parsed.segments?.length > 0) {
-                        appState.setTranscription({
-                            segments: parsed.segments,
-                            pageRegions: parsed.regions,
-                            readingOrder: parsed.readingOrder,
-                            columns: parsed.columns || [],
-                            provider: 'PAGE-XML Import',
-                            model: 'Transkribus'
-                        });
-                        // Without regions the viewer showed no line boxes for the demo
-                        appState.setRegions(segmentsToRegions(parsed.segments));
-                    }
-                }
-            } catch (error) {
-                console.warn('Failed to load PAGE-XML:', error);
-            }
+        if (parsed) {
+            appState.setTranscription({
+                segments: parsed.segments,
+                pageRegions: parsed.regions,
+                readingOrder: parsed.readingOrder,
+                columns: parsed.columns || [],
+                provider: 'PAGE-XML Import',
+                model: sample.name
+            });
+            appState.setRegions(segmentsToRegions(parsed.segments));
         }
 
         return sample;
@@ -244,7 +234,7 @@ class SamplesService {
                     columns: parsed.columns || [],
                     raw: parsed.segments.map(seg => seg.text || '').join('\n'),
                     provider: 'PAGE-XML Import',
-                    model: 'Transkribus'
+                    model: sample.name
                 };
                 const regions = segmentsToRegions(parsed.segments);
                 if (index === 0) {

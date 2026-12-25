@@ -330,11 +330,6 @@ class ValidationEngine {
                 raw: result.raw
             };
 
-            // Pass through fallback info if validation used a different model
-            if (result.fallbackUsed) {
-                validationResult.fallbackUsed = result.fallbackUsed;
-            }
-
             return validationResult;
         } catch (error) {
             console.error('LLM validation error:', error);
@@ -419,7 +414,7 @@ class ValidationEngine {
 
         // Run LLM validation (if requested and API key available)
         let llmResult = null;
-        if (includeLLM && llmService.hasApiKey()) {
+        if (includeLLM && llmService.canValidate()) {
             // PPV1-203: Use post-processing pipeline if feature flag is enabled
             // Build stream options to forward to LLM service
             const streamOpts = stream ? { stream, onThinkingChunk } : {};

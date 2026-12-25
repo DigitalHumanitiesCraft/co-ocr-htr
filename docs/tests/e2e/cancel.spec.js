@@ -6,6 +6,13 @@ import { test, expect } from './fixtures.js';
 
 test('cancel stops a hanging transcription', async ({ page }) => {
     await page.route('**/generativelanguage.googleapis.com/**', () => { /* never answers */ });
+    // Start with an image only so that no overwrite confirmation precedes the request.
+    await page.route('**/samples/index.json', async route => {
+        const response = await route.fetch();
+        const manifest = await response.json();
+        delete manifest.samples[0].pageXml;
+        await route.fulfill({ response, json: manifest });
+    });
     await page.addInitScript(() => {
         localStorage.setItem('coocr:settings', JSON.stringify({ welcome_dismissed: true }));
     });
@@ -18,7 +25,7 @@ test('cancel stops a hanging transcription', async ({ page }) => {
         const { samplesService } = await import('./js/services/samples.js');
         const { llmService } = await import('./js/services/llm.js');
         const { transcriptionManager } = await import('./js/components/transcription.js');
-        await samplesService.loadSample('hsa-letter-2261');
+        await samplesService.loadSample('seed-ledger');
         llmService.setApiKey('gemini', 'test-fake-key');
         transcriptionManager.handleTranscribe();
     });

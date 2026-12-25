@@ -68,7 +68,7 @@ knowledge/
 | IIIF Integration | Load images from external repositories | ARCHITECTURE |
 | Model Selection | Choose model based on document type | MODEL-LANDSCAPE |
 | Agentic Vision | AI investigates images step-by-step | MODEL-LANDSCAPE |
-| Validation Fallback | Auto-switch to cloud for OCR-only models | ARCHITECTURE |
+| Validation provider | Explicit choice for OCR-only models | ARCHITECTURE |
 | Hybrid OCR Workflow | Local OCR + Cloud validation combined | ARCHITECTURE |
 | Batch Processing | Transcribe/validate all pages with abort control | ARCHITECTURE |
 | Page Status Indicators | Visual dots showing per-page status | DESIGN-SYSTEM |

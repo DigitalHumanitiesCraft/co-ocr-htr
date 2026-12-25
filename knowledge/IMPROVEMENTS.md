@@ -1,26 +1,10 @@
 # Improvement Plan coOCR/HTR
 
-Open work in two parts. The technical backlog can be implemented without a policy or design decision. The points waiting for the operator need an action or decision only the operator can take. Completed items leave this document; their history is in [JOURNAL.md](JOURNAL.md) and Git.
+The maintenance scope is correction and export without credentials. Live provider evaluation and a comparative recognition study are separate research tasks. No provider account is required for the regression suite.
 
-## Technical backlog
+## Historical samples
 
-No open technical backlog items.
-
-## Waiting for the operator
-
-These points need an action or decision only the operator can take. Each carries its evidence and a recommendation.
-
-### Anthropic model list
-
-The model list in `docs/index.html` and `docs/js/services/llm.js` was updated on 2026-12-21 from the invalid dated Claude 4.5 IDs to `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-opus-5-5`. A live test call with a real Anthropic API key is still pending and can only be run by the operator.
-
-### Local API key
-
-The gitignored `docs/config.local.js` holds a real Gemini key that the app loads on every local start. The e2e fixture blocks the file, so tests do not use it. Recommendation: replace it with a key that has a spending limit.
-
-### Source and terms of use of the demo samples
-
-`docs/samples/index.json` now records per sample what files and Git history show about its origin. No sample has documented terms of use, and the repository itself is published under CC BY 4.0, which cannot cover third-party scans. Only the operator can supply the following; no sample was removed.
+The public demo uses a synthetic ledger. The original catalogue is preserved in `data/historical-samples.json`. Its image paths are relative to docs/samples/. The historical files remain in the repository for provenance and are excluded from the site. The following notes describe the missing terms.
 
 - Flora Lichenes. Evidence: overlay "Download from The BHL ... www.biologiezentrum.at" in the image, running foot "Flora IV.". Missing: title and year of the work and the terms of the providing library. Inference, not evidence: the folder name `DTS_Flechte` and the running foot fit the lichen volume of a flora of Tyrol published in the early 20th century, which would contradict "19th c." in the sample name.
 - Gradual from Geras Monastery. Evidence: none beyond the sample name; an external contributor added the image. Missing: holding institution, shelfmark, origin of the scan, terms of use.
@@ -29,7 +13,7 @@ The gitignored `docs/config.local.js` holds a real Gemini key that the app loads
 - HSA Letter 2261. Evidence: the development copy and its folder name. Missing: the holding institution and its terms. Inference: HSA stands for the Hugo Schuchardt Archiv, which the context placeholder in the i18n files also names. The sample description says "Handwritten letter" and "German/French", the image shows a typewritten French circular.
 - Arabic Historical Magazines. Evidence: loaded at runtime from the Internet Archive item `Historical-magazines`. Missing: the rights statement of the item, which was not retrievable in this pass.
 
-Decision of the operator, 18 November 2026: the demo samples may be used. The samples stay in the demo. The decision records no terms of use per image, so `rights` in `docs/samples/index.json` stays "Not documented in the repository" until such terms are supplied.
+The earlier approval for use in the demo did not document redistribution terms for the individual files.
 
 ## Not Implementing
 

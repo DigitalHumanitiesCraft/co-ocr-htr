@@ -1,0 +1,30 @@
+# Branch-based GitHub Pages builds read this list from the /docs source.
+theme: null
+include:
+  - vendor
+exclude:
+  - AGENTS.md
+  - CLAUDE.md
+  - CLAUDE.local.md
+  - Codex.local.md
+  - assets/mock-document.jpg
+  - knowledge
+  - node_modules
+  - scripts
+  - tests
+  - test-results
+  - coverage
+  - playwright-report
+  - package.json
+  - package-lock.json
+  - config.local.js
+  - config.local.example.js
+  - eslint.config.js
+  - jsconfig.json
+  - playwright.config.js
+  - vitest.config.js
+  - samples/chorbuch-geras
+  - samples/flechte
+  - samples/hsa-letter
+  - samples/raitbuch
+  - samples/wecker

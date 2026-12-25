@@ -20,6 +20,7 @@ import {
   buildPhilologicalReviewPrompt,
   buildValidationPrompt
 } from './llm-prompts.js';
+import { DEFAULT_OLLAMA_ENDPOINT } from '../utils/constants.js';
 import { PROVIDERS } from './llm-providers.js';
 
 
@@ -76,7 +77,7 @@ class LLMService {
     this.activeProvider = 'gemini';
     this.activeModel = null;
 
-    // Separate validation provider (null = automatic fallback)
+    // Separate provider selected for an OCR-only model
     this.validationProvider = null;
     this.validationModel = null;
 
@@ -97,6 +98,7 @@ class LLMService {
     if (!this.providers[providerName]) {
       throw new Error(`Unknown provider: ${providerName}`);
     }
+    this.clearValidationProvider();
     this.activeProvider = providerName;
     this.activeModel = null; // Reset to default
   }
@@ -163,7 +165,9 @@ class LLMService {
     if (!this.providers[provider]) {
       throw new Error(`Unknown provider: ${provider}`);
     }
-    this.providers[provider].endpoint = endpoint;
+    this.providers[provider].endpoint = provider === 'ollama'
+      ? endpoint.trim().replace(/\/+$/, '') || DEFAULT_OLLAMA_ENDPOINT
+      : endpoint;
   }
 
   /**
@@ -262,39 +266,17 @@ class LLMService {
     return this.validationProvider !== null;
   }
 
-  /**
-   * Find a fallback provider for validation when using OCR-only models
-   * Returns provider info or null if none available
-   */
-  getValidationFallback() {
-    // Priority: configured cloud providers with API keys, then other Ollama models
-    const cloudProviders = ['gemini', 'openai', 'anthropic'];
+  // A stored key alone never authorizes switching providers.
+  canValidate() {
+    if (!this.isOcrOnlyModel()) return this.hasApiKey();
+    const provider = this.validationProvider;
+    return !!provider && (this.providers[provider].authType === 'none' ||
+      !!this.getValidationApiKey(provider) || !!this.providers[provider].apiKey);
+  }
 
-    for (const providerId of cloudProviders) {
-      const provider = this.providers[providerId];
-      if (provider.apiKey) {
-        return {
-          provider: providerId,
-          model: provider.activeModel || provider.defaultModel,
-          name: provider.name
-        };
-      }
-    }
-
-    // Check for other Ollama models that can do text analysis
-    // (llama, mistral, etc. - anything that's not OCR-specific)
-    if (this.activeProvider === 'ollama') {
-      const _ollamaTextModels = ['llama3.2', 'llama3', 'mistral', 'phi3', 'qwen2'];
-      // We can't check if these are installed, but we can suggest them
-      return {
-        provider: 'ollama',
-        model: 'llama3.2',
-        name: 'Ollama (llama3.2)',
-        suggested: true // Indicates this model might not be installed
-      };
-    }
-
-    return null;
+  clearApiKeys() {
+    for (const config of Object.values(this.providers)) config.apiKey = null;
+    this.validationApiKeys = {};
   }
 
   // ============================================
@@ -504,32 +486,17 @@ class LLMService {
       timeoutMs: options.timeoutMs
     };
 
-    // PRIORITY 1: Explicit validation provider
-    if (this.validationProvider) {
-      console.log(`[LLM] validate() using explicit provider: ${this.validationProvider}`);
+    if (this.isOcrOnlyModel()) {
+      if (!this.validationProvider) {
+        throw new Error('Select a validation model for LLM review with an OCR-only model.');
+      }
       try {
         return await this._validateWithExplicitProvider(text, customPrompt, streamOpts);
       } catch (error) {
-        console.error(`[LLM] validate() explicit provider FAILED:`, error.message);
         throw this._handleError(error);
       }
     }
 
-    // PRIORITY 2: Automatic fallback for OCR-only
-    if (this.isOcrOnlyModel()) {
-      const fallback = this.getValidationFallback();
-      if (fallback) {
-        console.log(`[LLM] validate() OCR-only model detected, using fallback: ${fallback.name}`);
-        return this._validateWithFallback(text, customPrompt, fallback, streamOpts);
-      } else {
-        throw new Error(
-          `The current model (${this.getCurrentModel()}) is a pure OCR model and cannot perform text validation. ` +
-          `Please configure a validation provider in LLM Configuration.`
-        );
-      }
-    }
-
-    // PRIORITY 3: Current active provider (standard case)
     const config = this.getProviderConfig();
     console.log(`[LLM] validate() using active provider: ${this.activeProvider} customPrompt=${!!customPrompt}`);
 
@@ -643,32 +610,6 @@ class LLMService {
       explicit: true
     };
     return result;
-  }
-
-  /**
-   * Validate using a fallback provider (when primary is OCR-only)
-   * @private
-   */
-  async _validateWithFallback(text, customPrompt, fallback, streamOpts = {}) {
-    const prompt = buildValidationPrompt(text, customPrompt);
-    const { provider, model } = fallback;
-    const apiKey = this.providers[provider]?.apiKey;
-
-    console.log(`[LLM] _validateWithFallback() provider=${provider} model=${model}`);
-
-    try {
-      const response = await this._callValidationProvider(
-        provider, apiKey, model, prompt, streamOpts, '_validateWithFallback()'
-      );
-
-      const result = this._parseValidationResponse(response);
-      result.fallbackUsed = { provider, model, name: fallback.name };
-      console.log(`[LLM] _validateWithFallback() OK, confidence=${result.confidence}`);
-      return result;
-    } catch (error) {
-      console.error(`[LLM] _validateWithFallback() FAILED:`, error.message);
-      throw this._handleError(error);
-    }
   }
 
   // ============================================
@@ -991,7 +932,7 @@ class LLMService {
    * @returns {Promise<string>} Full text response (think tags removed)
    */
   async _callOllamaStream(model, prompt, imageBase64 = null, options = {}) {
-    const ollamaUrl = this.providers.ollama.endpoint || 'http://localhost:11434';
+    const ollamaUrl = this.providers.ollama.endpoint;
     console.log(`[Ollama] Stream call model=${model} image=${imageBase64 ? 'yes' : 'no'}`);
 
     const isVisionModel = imageBase64 && (
@@ -1290,7 +1231,6 @@ class LLMService {
 
     if (!response.ok) {
       const errorText = await response.text();
-      console.error(`[Mistral] API error: ${response.status}`, errorText);
       throw new Error(t('toast.apiErrorDetail', { provider: 'Mistral OCR', status: response.status, detail: errorText }));
     }
 
@@ -1335,7 +1275,6 @@ class LLMService {
 
     if (!response.ok) {
       const errorText = await response.text();
-      console.error(`[Azure-Mistral] API error: ${response.status}`, errorText);
       throw new Error(t('toast.apiErrorDetail', { provider: 'Azure Mistral OCR', status: response.status, detail: errorText }));
     }
 
@@ -1349,7 +1288,7 @@ class LLMService {
 
   async _callOllama(model, prompt, imageBase64 = null) {
     // Use endpoint from provider config (set via setEndpoint) or fallback
-    const ollamaUrl = this.providers.ollama.endpoint || 'http://localhost:11434';
+    const ollamaUrl = this.providers.ollama.endpoint;
 
     // DeepSeek-OCR and other vision models require /api/chat endpoint
     // and work better with simpler prompts
@@ -1386,12 +1325,11 @@ class LLMService {
 
       if (!response.ok) {
         const errorText = await response.text();
-        console.error(`[Ollama] API error: ${response.status}`, errorText);
         throw new Error(`Ollama API error: ${response.status} - ${errorText}`);
       }
 
       const data = await response.json();
-      console.log(`[Ollama] Response:`, data);
+
       return data.message?.content || '';
     }
 
@@ -1417,12 +1355,11 @@ class LLMService {
 
     if (!response.ok) {
       const errorText = await response.text();
-      console.error(`[Ollama] API error: ${response.status}`, errorText);
       throw new Error(`Ollama API error: ${response.status} - ${errorText}`);
     }
 
     const data = await response.json();
-    console.log(`[Ollama] Response:`, data);
+
     return data.response || '';
   }
 

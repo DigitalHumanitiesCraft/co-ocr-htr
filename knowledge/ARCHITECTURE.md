@@ -64,7 +64,6 @@ docs/
 ├── index.html              # Application entry point
 ├── help.html, about.html   # Help and about pages; the about page links the knowledge folder on GitHub
 ├── favicon.svg, manifest.json, sw.js  # Icon, PWA manifest, network-first service worker
-├── config.local.example.js # Template for the gitignored local key file
 ├── assets/                 # Logo and mock document image
 ├── css/
 │   ├── variables.css       # Design system tokens
@@ -203,7 +202,7 @@ Abstraction layer for multiple LLM providers with unified API.
 - `transcribe(image, options)` sends image to VLM for OCR/HTR
 - `validate(text, options)` requests LLM Review (options: `{ customPrompt }`)
 - `isOcrOnlyModel()` detects OCR-specific models (e.g., DeepSeek-OCR)
-- `getValidationFallback()` finds alternative provider for validation
+- `canValidate()` checks availability of the selected validation model
 - `cancelRequests()` aborts every request in flight; each request carries a signal (`_signal()`) that combines the provider timeout with a shared `AbortController`, and the cancel button of a single-page transcription or validation calls it
 
 **Supported Providers:**
@@ -216,21 +215,9 @@ Abstraction layer for multiple LLM providers with unified API.
 | Azure Mistral | User-configured | mistral-ocr-latest | Yes | api-key header |
 | Ollama | localhost:11434 | deepseek-ocr | Yes | None (local) |
 
-**Validation Fallback (OCR-only Models):**
+**Validation for OCR-only models**
 
-OCR-only models like DeepSeek-OCR cannot perform text validation (they require images). When such a model is active, validation automatically falls back to an alternative provider:
-
-```
-User selects: DeepSeek-OCR (Ollama)
-                    │
-    ┌───────────────┴───────────────┐
-    │                               │
-Transcription                   Validation
-    │                               │
-DeepSeek-OCR                   Fallback to:
-(local, /api/chat)             1. Cloud provider with API key
-                               2. Other Ollama model (llama3.2)
-```
+DeepSeek-OCR and other image-only models use rule checks by default. A user can select a separate model to review text. Saved keys alone never select a provider. The model dialog restores a previous cloud choice only when the settings record an explicit selection.
 
 **Ollama Vision Models:**
 

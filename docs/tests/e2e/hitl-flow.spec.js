@@ -3,7 +3,7 @@
  *
  * Covers: Validate -> Apply -> Diff -> Undo -> Apply All -> Export
  *
- * Uses the wecker-p015 sample (single page with PAGE-XML) to skip
+ * Uses the seed-ledger sample (single page with PAGE-XML) to skip
  * LLM transcription, and injects validation results directly into
  * appState to test the UI interaction flows.
  */
@@ -12,39 +12,39 @@ import { test, expect } from './fixtures.js';
 /** Mock validation results injected into appState; the words stand on these lines of the sample */
 const MOCK_VALIDATION_RESULTS = {
     rules: [
-        { name: 'Line Count', type: 'success', message: '15 lines', lines: [] },
+        { name: 'Line Count', type: 'success', message: '7 lines', lines: [] },
     ],
     llmJudge: {
         confidence: 'likely',
-        reasoning: 'Several OCR artifacts detected in Latin medical text.',
+        reasoning: 'Several OCR artifacts detected in a seed ledger.',
         issues: [
             {
                 line: 1,
-                text: 'AUTHORES',
-                suggestion: 'AVTHORES',
+                text: 'SEFD',
+                suggestion: 'SEED',
                 type: 'ocr_artifact',
-                explanation: 'V/U confusion typical in OCR of early print.',
+                explanation: 'The third letter has a lower horizontal stroke.',
             },
             {
                 line: 3,
-                text: 'Agricola',
-                suggestion: 'Agricola',
+                text: 'Wheat',
+                suggestion: 'Wheat',
                 type: 'spelling',
                 explanation: 'Correct as-is, included for confidence.',
             },
             {
                 line: 5,
-                text: 'Baubinus',
-                suggestion: 'Bauhinus',
+                text: 'BarIey',
+                suggestion: 'Barley',
                 type: 'plausibility',
-                explanation: 'b/h confusion in a name.',
+                explanation: 'The letter after r is a lowercase l.',
             },
         ],
     },
 };
 
 /**
- * Load the wecker-p015 sample and wait for the editor to render.
+ * Load the seed-ledger sample and wait for the editor to render.
  * This sample has PAGE-XML, so it populates the editor with text.
  */
 async function loadSampleAndWait(page) {
@@ -60,7 +60,7 @@ async function loadSampleAndWait(page) {
     // Wait for the app to initialize
     await page.waitForSelector('#btnUpload');
 
-    // Load the wecker-p015 sample via the app's sample loading mechanism
+    // Load the seed-ledger sample via the app's sample loading mechanism
     await page.evaluate(async () => {
         // Import the samples service and load directly
         const { samplesService } = await import('/js/services/samples.js');
@@ -70,7 +70,7 @@ async function loadSampleAndWait(page) {
         await appState.ensureProject('E2E Test Project');
 
         // Load the sample
-        await samplesService.loadSample('wecker-p015');
+        await samplesService.loadSample('seed-ledger');
     });
 
     // Wait for editor textarea to appear with content
@@ -118,7 +118,7 @@ test.describe('App Loads', () => {
 });
 
 test.describe('Sample Loading', () => {
-    test('should load wecker-p015 sample with transcription', async ({ page }) => {
+    test('should load seed-ledger sample with transcription', async ({ page }) => {
         await loadSampleAndWait(page);
 
         // Verify editor has text content
@@ -145,8 +145,8 @@ test.describe('HITL Flow: Apply Suggestion', () => {
 
         // First issue should show the OCR artifact
         const firstIssue = issues.nth(0);
-        await expect(firstIssue.locator('.issue-text')).toContainText('AUTHORES');
-        await expect(firstIssue.locator('.issue-suggestion')).toContainText('AVTHORES');
+        await expect(firstIssue.locator('.issue-text')).toContainText('SEFD');
+        await expect(firstIssue.locator('.issue-suggestion')).toContainText('SEED');
     });
 
     test('should show Apply button on issues with suggestions', async ({ page }) => {
@@ -156,7 +156,7 @@ test.describe('HITL Flow: Apply Suggestion', () => {
     });
 
     test('should apply a suggestion and update editor text', async ({ page }) => {
-        await expect(page.locator('#transcriptionText')).toHaveValue(/AUTHORES/);
+        await expect(page.locator('#transcriptionText')).toHaveValue(/SEFD/);
 
         // Click Apply on the first issue
         const firstApplyBtn = page.locator('.issue-apply-btn').first();
@@ -164,8 +164,8 @@ test.describe('HITL Flow: Apply Suggestion', () => {
 
         // Editor text should be updated
         const textAfter = await page.inputValue('#transcriptionText');
-        expect(textAfter).toContain('AVTHORES');
-        expect(textAfter).not.toContain('AUTHORES');
+        expect(textAfter).toContain('SEED');
+        expect(textAfter).not.toContain('SEFD');
 
         // Apply button should be disabled after application
         await expect(firstApplyBtn).toBeDisabled();
@@ -180,7 +180,7 @@ test.describe('HITL Flow: Diff View', () => {
     });
 
     test('should toggle diff view after applying a suggestion', async ({ page }) => {
-        await expect(page.locator('#transcriptionText')).toHaveValue(/AUTHORES/);
+        await expect(page.locator('#transcriptionText')).toHaveValue(/SEFD/);
 
         // Apply first suggestion
         await page.locator('.issue-apply-btn').first().click();
@@ -207,12 +207,12 @@ test.describe('HITL Flow: Undo/Redo', () => {
     });
 
     test('should undo an applied suggestion', async ({ page }) => {
-        await expect(page.locator('#transcriptionText')).toHaveValue(/AUTHORES/);
+        await expect(page.locator('#transcriptionText')).toHaveValue(/SEFD/);
 
         // Apply first suggestion
         await page.locator('.issue-apply-btn').first().click();
         const textAfterApply = await page.inputValue('#transcriptionText');
-        expect(textAfterApply).toContain('AVTHORES');
+        expect(textAfterApply).toContain('SEED');
 
         // Click Undo
         const undoBtn = page.locator('#btnUndo');
@@ -221,11 +221,11 @@ test.describe('HITL Flow: Undo/Redo', () => {
 
         // Text should be reverted
         const textAfterUndo = await page.inputValue('#transcriptionText');
-        expect(textAfterUndo).toContain('AUTHORES');
+        expect(textAfterUndo).toContain('SEFD');
     });
 
     test('should redo after undo', async ({ page }) => {
-        await expect(page.locator('#transcriptionText')).toHaveValue(/AUTHORES/);
+        await expect(page.locator('#transcriptionText')).toHaveValue(/SEFD/);
 
         // Apply -> Undo -> Redo
         await page.locator('.issue-apply-btn').first().click();
@@ -236,7 +236,7 @@ test.describe('HITL Flow: Undo/Redo', () => {
         await redoBtn.click();
 
         const textAfterRedo = await page.inputValue('#transcriptionText');
-        expect(textAfterRedo).toContain('AVTHORES');
+        expect(textAfterRedo).toContain('SEED');
     });
 });
 
@@ -263,7 +263,7 @@ test.describe('HITL Flow: Apply All', () => {
         await page.waitForSelector('.validation-issue');
 
         await page.locator('#applyAllLlmIssuesBtn').click();
-        await expect(page.locator('#transcriptionText')).toHaveValue(/AVTHORES[^]*Bauhinus/);
+        await expect(page.locator('#transcriptionText')).toHaveValue(/SEED[^]*Barley/);
     });
 });
 

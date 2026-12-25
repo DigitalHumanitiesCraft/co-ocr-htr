@@ -50,11 +50,11 @@
                         <p>Click "Upload" to select an image, or choose a demo from the dropdown. PAGE-XML files with existing transcriptions are also supported.</p>
                     </li>
                     <li>
-                        <strong>Configure API Key</strong>
-                        <p>Click the key icon to enter your API key for Gemini, OpenAI, Anthropic, or configure a local Ollama server.</p>
+                        <strong>Choose a model for new transcriptions (optional)</strong>
+                        <p>With the demo or PAGE XML, skip to editing. For a new transcription, choose a local Ollama model or configure your own provider in the model dialog.</p>
                     </li>
                     <li>
-                        <strong>Transcribe</strong>
+                        <strong>Transcribe an image (optional)</strong>
                         <p>Click "Transcribe" to send the image to your selected LLM. The transcription appears in the middle panel.</p>
                     </li>
                     <li>
@@ -152,7 +152,7 @@
                     <div class="info-card">
                         <h3 class="info-card-title">Ollama (Local)</h3>
                         <div class="info-card-content">
-                            <p>Free and private. Install <a href="https://ollama.ai/" target="_blank" rel="noopener">Ollama</a>, then run <code>ollama pull llava</code> for vision support.</p>
+                            <p>For local inference, install <a href="https://ollama.ai/" target="_blank" rel="noopener">Ollama</a>, then run <code>ollama pull llava</code> for vision support.</p>
                         </div>
                     </div>
                 </div>
@@ -184,46 +184,13 @@
 
             <!-- Local Configuration -->
             <section class="page-section">
-                <h2 class="section-title">Local Setup (Convenience for Developers)</h2>
+                <h2 class="section-title">Local setup</h2>
                 <div class="section-content">
-                    <p>If you run coOCR/HTR locally (by cloning the repository), you can configure API keys to load automatically.</p>
-
-                    <h3 class="subsection-title" style="margin-top: var(--space-4);">Step 1: Clone the Repository</h3>
-                    <pre class="code-block"><code>git clone https://github.com/DigitalHumanitiesCraft/co-ocr-htr.git
-cd co-ocr-htr/docs</code></pre>
-
-                    <h3 class="subsection-title" style="margin-top: var(--space-4);">Step 2: Create Local Config File</h3>
-                    <pre class="code-block"><code>cp config.local.example.js config.local.js</code></pre>
-
-                    <h3 class="subsection-title" style="margin-top: var(--space-4);">Step 3: Add Your API Keys</h3>
-                    <p>Edit <code>config.local.js</code> and fill in your keys:</p>
-                    <pre class="code-block"><code>export const LOCAL_CONFIG = {
-    apiKeys: {
-        gemini: 'YOUR_GEMINI_KEY_HERE',
-        openai: 'YOUR_OPENAI_KEY_HERE',
-        anthropic: 'YOUR_ANTHROPIC_KEY_HERE'
-    },
-    // Optional: set default provider
-    defaultProvider: 'gemini'
-};</code></pre>
-
-                    <h3 class="subsection-title" style="margin-top: var(--space-4);">Step 4: Start a Local Server</h3>
-                    <p>ES modules require a server. Use any of these:</p>
-                    <pre class="code-block"><code># Python 3
-python -m http.server 8000
-
-# Node.js (npx)
-npx serve
-
-# PHP
-php -S localhost:8000</code></pre>
-                    <p style="margin-top: var(--space-2);">Then open <a href="http://localhost:8000" target="_blank">http://localhost:8000</a> in your browser.</p>
-
-                    <div class="info-card" style="margin-top: var(--space-4); background: rgba(90, 138, 90, 0.1); border-color: var(--confident);">
-                        <div class="info-card-content">
-                            <p><strong>Security Note:</strong> The file <code>config.local.js</code> is gitignored and will never be committed. Your API keys stay on your machine.</p>
-                        </div>
-                    </div>
+                    <p>With Node.js installed, start the application from the repository root.</p>
+                    <pre class="code-block"><code>cd docs
+npm run serve</code></pre>
+                    <p>Open the address printed by the server. Load the sample ledger, correct SEFD to SEED and export the result. No provider account is required.</p>
+                    <p>Keep credentials outside the web folder. If you choose a cloud model for validation, the provider receives text for review. Leave the validation model unset for rule checks with OCR-only models.</p>
                 </div>
             </section>
 
@@ -272,7 +239,7 @@ php -S localhost:8000</code></pre>
                             </svg>
                         </button>
                         <div class="faq-answer">
-                            <p>Partially. The interface works offline, but transcription requires an internet connection unless you use Ollama locally. Your work is auto-saved to the browser, so you won't lose progress.</p>
+                            <p>Partially. The interface works offline, but transcription requires an internet connection unless you use Ollama locally. Export a copy before clearing browser data or switching devices.</p>
                         </div>
                     </div>
                 </div>

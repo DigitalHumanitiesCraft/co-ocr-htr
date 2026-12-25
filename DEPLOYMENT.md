@@ -1,29 +1,35 @@
 # Deployment
 
-coOCR/HTR is a static browser application served from `docs/` without a build step. All runtime libraries (`OpenSeadragon`, `JSZip`) and fonts (`Inter`, `JetBrains Mono`) are vendored under `docs/vendor/`.
+coOCR/HTR runs as a static site. The browser loads JavaScript modules, fonts and libraries directly from the site. Keep credentials outside the web root. The application does not load `config.local.js`. For provider access, each user configures their own browser session.
+
+## Local server
+
+With Node.js 22 installed, run the following commands in the repository root.
+
+```sh
+cd docs
+npm run serve
+```
+
+Open [localhost:3210](http://localhost:3210/). To use another port, run `npm run serve -- 8080`. The [local server](docs/scripts/serve.js) binds to localhost and limits access to application files. A generic file server pointed at the checkout can expose development files and historical samples.
+
+## Container
+
+Build the [Containerfile](Containerfile) in the repository root using Podman or replace `podman` with `docker`.
+
+```sh
+podman build -t coocr-htr -f Containerfile .
+podman run --rm -p 127.0.0.1:8080:8080 coocr-htr
+```
+
+Open [127.0.0.1:8080](http://127.0.0.1:8080/). The image serves the selected static files on port 8080 as an unprivileged user.
 
 ## GitHub Pages
 
-Configure GitHub Pages in the repository settings to serve from branch `main` and folder `/docs`. Do not copy `knowledge/` or Markdown documentation into `docs/`; `docs/tests/publication.test.js` guards this boundary.
+For branch-based hosting, select `main` and `/docs` as the Pages source. Keep Jekyll processing enabled so that [the exclusion list](docs/_config.yml) applies. An unfiltered copy of `docs/` bypasses these exclusions. If you use another publishing workflow, package only the runtime files listed in the [Containerfile](Containerfile).
 
-## Container (Podman or Docker)
+## Check the published files
 
-Build and run the static unprivileged container using the root `Containerfile`:
+Run `node tools/check-deployment.mjs` in the repository root to test the local server. To check a built site as well, pass the output directory, for example `node tools/check-deployment.mjs _site`. The [CI workflow](.github/workflows/ci.yml) runs this check on the Jekyll build. When adding runtime files, check the local server, container copy list, Pages exclusions and [offline cache](docs/sw.js) together.
 
-```bash
-podman build -t coocr-htr -f Containerfile .
-podman run --rm -p 8080:8080 coocr-htr
-```
-
-With Docker, replace `podman` with `docker`. The image copies only the runtime assets from `docs/` and excludes `tests/`, `node_modules/`, `package*.json`, and any local `config.local.js`.
-
-## Local development
-
-Serve `docs/` over HTTP (required for ES modules, `fetch()` of i18n dictionaries, and the service worker):
-
-```bash
-cd docs
-npx serve . -l 3000
-```
-
-Optionally copy `docs/config.local.example.js` to `docs/config.local.js` (gitignored) to pre-configure local provider keys or an Ollama endpoint during development.
+After deployment, verify the actual site under its configured base URL. Load the synthetic ledger, correct a line and download the result. Check that the server returns HTTP 404 for `config.local.js`, `tests/publication.test.js`, `package.json`, `samples/flechte/page_001.jpg`, `knowledge/INDEX.md`, `CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md`. These checks apply to the website. Public repository files remain accessible through GitHub.

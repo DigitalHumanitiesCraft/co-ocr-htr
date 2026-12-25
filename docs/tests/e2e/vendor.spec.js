@@ -18,13 +18,12 @@ test('loads no script from a CDN and draws PAGE-XML line regions', async ({ page
     await page.goto('/');
     await initialized;
 
-    await page.evaluate(async () => {
-        const { samplesService } = await import('./js/services/samples.js');
-        await samplesService.loadSample('wecker-p015');
-    });
+    await page.locator('#emptyLoadDemo').click();
+    await page.locator('[data-sample-id="seed-ledger"]').click();
+    await expect(page.locator('#transcriptionText')).toHaveValue(/^SEFD LEDGER[^]*BarIey/);
 
     await expect.poll(() => page.locator('#osd-viewer svg g > *').count(), { timeout: 10_000 })
-        .toBeGreaterThan(0);
+        .toBe(7);
     expect(external).toEqual([]);
 });
 

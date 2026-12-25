@@ -1,158 +1,30 @@
 # Contributing to coOCR/HTR
 
-Thank you for your interest in contributing to coOCR/HTR! This project is developed as an open-source community tool using the [Promptotyping methodology](https://lisa.gerda-henkel-stiftung.de/digitale_geschichte_pollin) -- we welcome contributions from domain experts, developers, and digital humanists.
+Report a problem in [GitHub Issues](https://github.com/DigitalHumanitiesCraft/co-ocr-htr/issues). Include the browser, the steps that reproduce the problem and what you expected to see. For an import or export issue, a small synthetic example helps others reproduce it. Keep credentials, private documents and identifiable screenshots out of public reports.
 
-## Project Philosophy
+## Run the checks
 
-coOCR/HTR follows a few core principles that guide all contributions:
+Use Node.js 22 and start in the repository root. Stop any local server using port 3210 first. Playwright starts its own copy of the application on that port.
 
-- **Expert-in-the-Loop**: The human expert decides, the machine assists
-- **Documentation before code**: Design decisions are documented in [knowledge/](knowledge/)
-- **Minimal, readable code**: Vanilla JavaScript, no build process, no framework dependencies
-- **Promptotyping**: Iterative development through AI-assisted dialogue
-
-## How to Contribute
-
-### 1. Fork & Clone
-
-```bash
-git clone https://github.com/YOUR_USERNAME/co-ocr-htr.git
-cd co-ocr-htr
-```
-
-### 2. Create a Feature Branch
-
-```bash
-git checkout -b feat/my-feature
-# or: fix/my-bugfix, docs/my-documentation
-```
-
-### 3. Make Your Changes
-
-- Follow the [Code Standards](#code-standards) below
-- Add tests for new features
-- Update documentation if behavior changes
-
-### 4. Test Your Changes
-
-```bash
+```sh
 cd docs
-npm install
-npm test          # Unit tests (Vitest)
-npx serve . -l 3000  # Manual testing
+npm ci
+npm run lint
+npx vitest run
+npx playwright install --only-shell chromium
+npm run test:e2e
 ```
 
-### 5. Submit a Pull Request
+On Linux hosts missing browser libraries, the [CI workflow](.github/workflows/ci.yml) includes the Playwright system dependency installation. For a manual check, run `npm run serve` in `docs/` and follow the [correction exercise](README.md#try-a-correction-without-a-key).
 
-- **One feature per PR** -- keep PRs focused and reviewable
-- Write a clear description of what changed and why
-- Include screenshots for UI changes
-- Reference related issues if applicable
+The tests need no provider credentials. Import `test` and `expect` from [fixtures.js](docs/tests/e2e/fixtures.js) in browser tests and mock provider responses. Update the network blocks there when adding an endpoint. See [Testing](knowledge/TESTING.md) for the scope of each suite.
 
-## Commit Conventions
+## Prepare a pull request
 
-We use [Conventional Commits](https://www.conventionalcommits.org/):
+1. Work on a branch in your fork and keep each pull request focused on one change. Check the relevant [project notes](knowledge/INDEX.md) before changing behavior.
+2. Keep the application runnable with native JavaScript modules and CSS. Use the existing [design tokens](docs/css/variables.css) and update both language files in [i18n](docs/i18n/) for user-facing changes.
+3. Treat imported files and provider output as untrusted text. Prefer `textContent` when displaying them. Keep provider access optional and preserve the ability to edit and export without credentials.
+4. Include a regression check for a bug fix. For changes to PAGE-XML, verify the exported text and layout against the [data model](knowledge/DATA-SCHEMA.md#page-text-regions). For changes to published files, follow the [deployment checks](DEPLOYMENT.md#check-the-published-files).
+5. Open a pull request against `main`. Explain the problem, the change and what you tested. Update the relevant documentation and include a screenshot using the synthetic demo for visible changes.
 
-| Prefix | Usage |
-|--------|-------|
-| `feat:` | New feature |
-| `fix:` | Bug fix |
-| `docs:` | Documentation only |
-| `chore:` | Maintenance, dependencies |
-| `refactor:` | Code restructuring without behavior change |
-| `test:` | Adding or updating tests |
-
-Examples:
-```
-feat: add Azure Mistral OCR provider
-fix: prevent dialog close on text selection
-docs: update architecture with i18n system
-test: add unit tests for project rules export
-```
-
-## Code Standards
-
-### Must
-
-- **Vanilla JavaScript** (ES6+) -- no TypeScript, no JSX
-- **No runtime npm dependencies** -- the app runs without `node_modules`
-- **ES6 modules** (`import`/`export`) -- native browser modules
-- **CSS Custom Properties** for theming (see `docs/css/variables.css`)
-- **Comments explain "why"**, code explains "what"
-- **HTML escaping** for any user-provided or LLM-generated content (`escapeHtml()`)
-
-### Must Not
-
-- No build systems (webpack, vite, rollup, etc.)
-- No CSS preprocessors (sass, less, etc.)
-- No UI frameworks (React, Vue, Svelte, etc.)
-- No runtime npm packages
-
-### Architecture Patterns
-
-- **State**: `AppState extends EventTarget` with `CustomEvent` dispatch
-- **Services**: Singleton pattern (e.g., `export const llmService = new LLMService()`)
-- **Storage**: IndexedDB for large data, localStorage for settings
-- **API Keys**: Memory-only by default, optional IndexedDB persistence with user consent
-
-## What Goes Into a Pull Request?
-
-### Good PR
-
-- Clear title and description
-- Focused scope (one feature or fix)
-- Tests for new functionality
-- Updated documentation if the feature is user-facing
-- Screenshots for UI changes
-
-### We Will Not Accept
-
-- PRs that add build systems or transpilers
-- PRs that add runtime npm dependencies
-- PRs that break existing tests without explanation
-- PRs with unrelated formatting changes
-
-## Review Process
-
-1. **Submit your PR** against the `main` branch
-2. **Maintainer reviews** -- Christopher Pollin ([@chpollin](https://github.com/chpollin)) reviews all PRs
-3. **Feedback & iteration** -- expect constructive feedback, please be patient
-4. **Merge** -- once approved, the maintainer merges your contribution
-
-## Recognition
-
-Contributors are credited in:
-- The merge commit message (via `Co-Authored-By`)
-- The [Contributors](#contributors) section in README.md
-- The development journal ([knowledge/JOURNAL.md](knowledge/JOURNAL.md))
-
-## Communication
-
-- **Bug reports**: [GitHub Issues](https://github.com/DigitalHumanitiesCraft/co-ocr-htr/issues)
-- **Feature requests**: [GitHub Issues](https://github.com/DigitalHumanitiesCraft/co-ocr-htr/issues) with `enhancement` label
-- **Questions**: [GitHub Discussions](https://github.com/DigitalHumanitiesCraft/co-ocr-htr/discussions)
-
-## Development Setup
-
-```bash
-# Clone
-git clone https://github.com/DigitalHumanitiesCraft/co-ocr-htr.git
-cd co-ocr-htr
-
-# Install dev dependencies (tests only)
-cd docs && npm install
-
-# Run tests
-npm test
-
-# Serve locally
-npx serve . -l 3000
-
-# Optional: Configure API keys for development
-cp config.local.example.js config.local.js
-# Edit config.local.js with your API keys (gitignored)
-```
-
-## License
-
-By contributing, you agree that your contributions will be licensed under the [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) license.
+Contributions are licensed under [CC BY 4.0](LICENSE). Identify the source and redistribution terms for any third-party material.

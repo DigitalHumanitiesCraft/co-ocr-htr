@@ -5,6 +5,8 @@
  * Use "Custom model..." in the UI to enter any model ID not listed here.
  */
 
+import { DEFAULT_OLLAMA_ENDPOINT } from '../utils/constants.js';
+
 export const PROVIDERS = {
   gemini: {
     name: 'Google Gemini',
@@ -78,7 +80,7 @@ export const PROVIDERS = {
   },
   ollama: {
     name: 'Ollama (local)',
-    endpoint: 'http://localhost:11434/api/generate',
+    endpoint: DEFAULT_OLLAMA_ENDPOINT,
     defaultModel: 'deepseek-ocr',
     models: [
       { id: 'deepseek-ocr', name: 'DeepSeek-OCR (Recommended)', recommended: true },

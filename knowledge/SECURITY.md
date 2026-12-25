@@ -143,25 +143,7 @@ Every untrusted string passes through `escapeHtml()` in `utils/textFormatting.js
 
 ## Local Development
 
-### config.local.js
-
-For local development, `config.local.js` can be used:
-
-```javascript
-// This file is in .gitignore!
-export const LOCAL_CONFIG = {
-  apiKeys: {
-    gemini: 'your-key-here',
-    openai: '',
-    anthropic: ''
-  }
-};
-```
-
-**Important:**
-- File is listed in `.gitignore`
-- Never commit real keys
-- Only for local development
+Serve a dedicated origin with npm run serve in docs/. Keep credentials outside the web root. The application ignores config.local.js. Use the model dialog for optional providers. An OCR-only model uses rule checks unless the user chooses a validation model. Earlier cloud validation selections require confirmation because older versions also saved automatic choices.
 
 ## Responsible Disclosure
 

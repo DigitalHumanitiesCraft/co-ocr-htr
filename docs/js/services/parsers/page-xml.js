@@ -37,26 +37,31 @@ class PageXMLParser {
             throw new Error(`XML parsing error: ${parseError.textContent}`);
         }
 
+        const pages = this.findDirectChildren(doc.documentElement, 'Page');
+        if (doc.documentElement.localName !== 'PcGts' || pages.length !== 1) {
+            throw new Error('Expected a PAGE document with one page');
+        }
+        const [page] = pages;
+
         // Extract metadata
         const metadata = this.extractMetadata(doc);
 
         // Extract page dimensions
-        const page = this.findElement(doc, 'Page');
-        const pageDimensions = page ? {
+        const pageDimensions = {
             width: parseInt(page.getAttribute('imageWidth') || '0', 10),
             height: parseInt(page.getAttribute('imageHeight') || '0', 10)
-        } : { width: 0, height: 0 };
+        };
 
         // Extract image filename
-        const imageFilename = page?.getAttribute('imageFilename') || '';
+        const imageFilename = page.getAttribute('imageFilename') || '';
 
         // Extract text regions, reading order and lines
-        const regions = this.extractRegions(doc, pageDimensions);
+        const regions = this.extractRegions(page, pageDimensions);
         if (new Set(regions.map(region => region.id)).size !== regions.length) {
             throw new Error('Duplicate PAGE text region ID');
         }
-        const readingOrder = this.extractReadingOrder(doc);
-        const segments = this.extractSegments(doc, pageDimensions);
+        const readingOrder = this.extractReadingOrder(page);
+        const segments = this.extractSegments(page, pageDimensions);
 
         return {
             metadata,
@@ -102,13 +107,13 @@ class PageXMLParser {
 
     /**
      * Extract text regions from PAGE-XML
-     * @param {Document} doc - Parsed XML document
+     * @param {Element} page - PAGE Page element
      * @param {object} pageDimensions - Page width and height
      * @returns {Array} Array of region objects
      */
-    extractRegions(doc, pageDimensions) {
+    extractRegions(page, pageDimensions) {
         const regions = [];
-        const textRegions = this.findElements(doc, 'TextRegion');
+        const textRegions = this.findElements(page, 'TextRegion');
 
         textRegions.forEach((region, index) => {
             const id = region.getAttribute('id') || `region_${index}`;
@@ -133,8 +138,8 @@ class PageXMLParser {
      * Indices are local to the parent group. Keep that tree as plain data
      * so a session can pass through IndexedDB without storing DOM nodes.
      */
-    extractReadingOrder(doc) {
-        const orders = this.findElements(doc, 'ReadingOrder');
+    extractReadingOrder(page) {
+        const orders = this.findElements(page, 'ReadingOrder');
         if (!orders.length) return [];
         if (orders.length > 1) return { unsupported: true };
         const read = (element, depth) => {
@@ -157,15 +162,15 @@ class PageXMLParser {
 
     /**
      * Extract text segments (lines) from PAGE-XML
-     * @param {Document} doc - Parsed XML document
+     * @param {Element} page - PAGE Page element
      * @param {object} pageDimensions - Page width and height
      * @returns {Array} Array of segment objects
      */
-    extractSegments(doc, pageDimensions) {
+    extractSegments(page, pageDimensions) {
         const segments = [];
-        const textLines = this.findElements(doc, 'TextLine');
+        const textLines = this.findElements(page, 'TextLine');
 
-        const textRegions = this.findElements(doc, 'TextRegion');
+        const textRegions = this.findElements(page, 'TextRegion');
         const regionIds = new Map();
         textRegions.forEach((region, idx) => {
             regionIds.set(region, region.getAttribute('id') || `region_${idx}`);
@@ -186,7 +191,7 @@ class PageXMLParser {
             }
 
             // Get coordinates
-            const coords = this.findElement(line, 'Coords');
+            const coords = this.findDirectChild(line, 'Coords');
             const points = coords?.getAttribute('points') || '';
             const bounds = this.polygonToBounds(points, pageDimensions);
 
@@ -197,7 +202,7 @@ class PageXMLParser {
             const confidence = this.mapConfidence(conf);
 
             // Get baseline if available
-            const baseline = this.findElement(line, 'Baseline');
+            const baseline = this.findDirectChild(line, 'Baseline');
             const baselinePoints = baseline?.getAttribute('points') || '';
 
             segments.push({
@@ -230,41 +235,21 @@ class PageXMLParser {
      * @returns {object} { text, conf }
      */
     extractLineText(line) {
-        // 1. Try to find direct TextEquiv child of TextLine (not nested in Word)
-        const directTextEquiv = this.findDirectChild(line, 'TextEquiv');
-        if (directTextEquiv) {
-            const unicode = this.findElement(directTextEquiv, 'Unicode');
-            const text = unicode?.textContent || '';
-            if (text.trim()) {
-                return {
-                    text,
-                    conf: directTextEquiv.getAttribute('conf')
-                };
-            }
-        }
-
-        // 2. Fallback: Concatenate text from Word elements
+        // A recursive lookup can mistake the first glyph for the entire word.
+        const unicode = equiv => equiv && this.findDirectChild(equiv, 'Unicode')?.textContent;
+        const lineEquiv = this.findDirectChild(line, 'TextEquiv');
+        const text = unicode(lineEquiv) || '';
         const words = this.findDirectChildren(line, 'Word');
-        if (words.length > 0) {
-            const wordTexts = words.map(word => {
-                const textEquiv = this.findElement(word, 'TextEquiv');
-                const unicode = this.findElement(textEquiv, 'Unicode');
-                return unicode?.textContent || '';
-            }).filter(t => t);
-
-            return {
-                text: wordTexts.join(' '),
-                conf: null // No single confidence for concatenated words
-            };
+        if (text.trim() || !words.length) {
+            return { text, conf: lineEquiv?.getAttribute('conf') ?? null };
         }
-
-        // 3. Last resort: use findElement (recursive search)
-        const textEquiv = this.findElement(line, 'TextEquiv');
-        const unicode = this.findElement(textEquiv, 'Unicode');
-        return {
-            text: unicode?.textContent || '',
-            conf: textEquiv?.getAttribute('conf')
-        };
+        const wordTexts = words.map(word => {
+            const wordText = unicode(this.findDirectChild(word, 'TextEquiv'));
+            if (wordText) return wordText;
+            return this.findDirectChildren(word, 'Glyph')
+                .map(glyph => unicode(this.findDirectChild(glyph, 'TextEquiv'))).join('');
+        });
+        return { text: wordTexts.filter(Boolean).join(' '), conf: null };
     }
 
     /**
@@ -419,6 +404,8 @@ export function importPageXML(content, filename = '') {
     let parsed;
     try {
         parsed = pageXMLParser.parse(content);
+        // An empty layout must never clear the current corrections.
+        if (!parsed.segments.length) throw new Error('No PAGE text lines to import');
     } catch (error) {
         console.error('PAGE-XML parsing error:', error);
         dialogManager?.showToast(t('toast.pageXmlInvalid', { name: filename }), 'error');

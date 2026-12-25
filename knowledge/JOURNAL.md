@@ -13,7 +13,15 @@ Chronological record of design decisions, problem analyses, and architectural ch
 
 ## Open
 
-Nothing open.
+Maintenance covers the keyless correction workflow. The optional JavaScript type check still reports pre-existing diagnostics in application code and tests. The original catalogue documents gaps in reuse terms for historical samples. Keep those files out of reader builds.
+
+## 2026-12-25 | Keyless correction and distribution
+
+The welcome dialog and the upload menu share the same demo loader. A synthetic ledger with two transcription errors lets readers compare a page, correct it and check the download. The server, container and Pages configuration exclude historical scans and development files. The service worker limits offline storage to its own assets.
+
+The editor no longer imports a local key file. Recognition-only models use rule checks unless a separate validator is explicitly selected. The model dialog separates credentials by provider. Invalid or empty PAGE documents leave the current transcription intact.
+
+ESLint, Vitest and Chromium passed locally. The first-visit browser check reads back the corrected text from a download and rejects external traffic. Provider requests were simulated. Recognition accuracy and live provider compatibility remain outside the scope of these checks.
 
 ---
 

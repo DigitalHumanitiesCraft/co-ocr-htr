@@ -47,6 +47,13 @@ describe('importPageXML', () => {
     expect(toastTypes()).toEqual(['warning', 'success']);
   });
 
+  it.each(['<TEI/>', '<PcGts><Page/></PcGts>'])('keeps corrections when importing %s', content => {
+    appState.setTranscription({ raw: 'Korrektur' });
+    expect(importPageXML(content, 'seite.xml')).toBe(false);
+    expect(appState.getState().transcription.raw).toBe('Korrektur');
+    expect(toastTypes()).toEqual(['error']);
+  });
+
   it('should import silently apart from success when the image matches', () => {
     importPageXML(xml('scans/brief.jpg'), 'seite.xml');
     expect(toastTypes()).toEqual(['success']);

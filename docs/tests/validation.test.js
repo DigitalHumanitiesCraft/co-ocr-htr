@@ -10,7 +10,7 @@ import { ValidationEngine, RULE_CATEGORIES } from '../js/services/validation.js'
 // Mock LLM service
 vi.mock('../js/services/llm.js', () => ({
   llmService: {
-    hasApiKey: vi.fn(() => false),
+    canValidate: vi.fn(() => false),
     validate: vi.fn()
   },
   ISSUE_TYPES: {
@@ -314,7 +314,7 @@ describe('ValidationEngine', () => {
 
   describe('LLM Validation', () => {
     it('should call LLM service with custom prompt', async () => {
-      llmService.hasApiKey.mockReturnValue(true);
+      llmService.canValidate.mockReturnValue(true);
       llmService.validate.mockResolvedValue({
         confidence: 'likely',
         reasoning: 'Test reasoning',
@@ -329,7 +329,7 @@ describe('ValidationEngine', () => {
     });
 
     it('should call LLM service without custom prompt', async () => {
-      llmService.hasApiKey.mockReturnValue(true);
+      llmService.canValidate.mockReturnValue(true);
       llmService.validate.mockResolvedValue({
         confidence: 'confident',
         reasoning: 'All good',
@@ -385,7 +385,7 @@ describe('ValidationEngine', () => {
     });
 
     it('should skip LLM when no API key', async () => {
-      llmService.hasApiKey.mockReturnValue(false);
+      llmService.canValidate.mockReturnValue(false);
 
       const result = await engine.validate('Test', [], { includeLLM: true });
 
@@ -393,7 +393,7 @@ describe('ValidationEngine', () => {
     });
 
     it('should include LLM when available and requested', async () => {
-      llmService.hasApiKey.mockReturnValue(true);
+      llmService.canValidate.mockReturnValue(true);
       llmService.validate.mockResolvedValue({
         confidence: 'confident',
         reasoning: 'Looks good',
@@ -407,7 +407,7 @@ describe('ValidationEngine', () => {
     });
 
     it('should pass custom prompt to LLM', async () => {
-      llmService.hasApiKey.mockReturnValue(true);
+      llmService.canValidate.mockReturnValue(true);
       llmService.validate.mockResolvedValue({
         confidence: 'likely',
         reasoning: 'Custom check done',
@@ -430,7 +430,7 @@ describe('ValidationEngine', () => {
 
     it('should route to postprocessing when feature flag is enabled and no custom prompt is set', async () => {
       FEATURE_FLAGS.postprocessPipelineV1 = true;
-      llmService.hasApiKey.mockReturnValue(true);
+      llmService.canValidate.mockReturnValue(true);
       runPostprocessing.mockResolvedValue({
         confidence: 'likely',
         reasoning: 'pipeline reasoning',
@@ -463,7 +463,7 @@ describe('ValidationEngine', () => {
 
     it('should bypass postprocessing when custom prompt is provided', async () => {
       FEATURE_FLAGS.postprocessPipelineV1 = true;
-      llmService.hasApiKey.mockReturnValue(true);
+      llmService.canValidate.mockReturnValue(true);
       llmService.validate.mockResolvedValue({
         confidence: 'confident',
         reasoning: 'custom prompt path',
@@ -483,7 +483,7 @@ describe('ValidationEngine', () => {
 
     it('should fall back to single-call LLM when postprocessing reports fallbackUsed', async () => {
       FEATURE_FLAGS.postprocessPipelineV1 = true;
-      llmService.hasApiKey.mockReturnValue(true);
+      llmService.canValidate.mockReturnValue(true);
       runPostprocessing.mockResolvedValue({ fallbackUsed: true });
       llmService.validate.mockResolvedValue({
         confidence: 'likely',

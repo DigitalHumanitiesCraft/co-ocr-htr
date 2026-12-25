@@ -27,61 +27,13 @@ import { exportService } from './services/export.js';
 import { pageXMLParser } from './services/parsers/page-xml.js';
 import { samplesService } from './services/samples.js';
 import { appState, migrateTranscriptionRules } from './state.js';
+import { show, hide } from './utils/dom.js';
 import { escapeHtml } from './utils/textFormatting.js';
 // Side-effect import: initializes tooltip positioning
 import './utils/tooltips.js';
 import { initPanelResize } from './utils/panelResize.js';
 import { initValidationResize } from './utils/validationResize.js';
 import { i18n, t } from './services/i18n.js';
-
-/**
- * Try to load local configuration file (for local development convenience)
- * This file is gitignored and allows developers to pre-configure API keys
- */
-async function loadLocalConfig() {
-    // Only attempt on localhost -- avoids 404 console noise on deployed versions
-    const host = location.hostname;
-    if (host !== 'localhost' && host !== '127.0.0.1' && host !== '[::1]') {
-        return false;
-    }
-
-    try {
-        const module = await import('../config.local.js');
-        const config = module.LOCAL_CONFIG;
-
-        if (config?.apiKeys) {
-            console.log('coOCR/HTR: Local config found, loading API keys...');
-
-            // Set API keys from local config
-            for (const [provider, apiKey] of Object.entries(config.apiKeys)) {
-                if (apiKey && typeof apiKey === 'string' && apiKey.trim() !== '') {
-                    llmService.setApiKey(provider, apiKey.trim());
-                    console.log(`coOCR/HTR: Loaded ${provider} API key from local config`);
-                }
-            }
-        }
-
-        // Set default provider if specified
-        if (config?.defaultProvider) {
-            llmService.setProvider(config.defaultProvider);
-        }
-
-        // Configure Ollama from local config
-        if (config?.ollama) {
-            if (config.ollama.endpoint) {
-                llmService.setEndpoint('ollama', config.ollama.endpoint);
-            }
-            if (config.ollama.model) {
-                llmService.setModel('ollama', config.ollama.model);
-            }
-        }
-
-        return true;
-    } catch (_e) {
-        // config.local.js doesn't exist - this is normal for hosted version
-        return false;
-    }
-}
 
 /**
  * Initialize the application
@@ -111,7 +63,6 @@ async function initApp() {
     const settings = storage.loadSettings();
 
     // Configure LLM service with saved model preferences
-    // NOTE: API keys are NOT loaded from storage - they must be entered each session
     const providers = ['gemini', 'openai', 'anthropic'];
     providers.forEach(provider => {
         // Load model preference only (not API keys)
@@ -120,22 +71,6 @@ async function initApp() {
             llmService.setModel(provider, settings[modelKey]);
         }
     });
-
-    // Load persistently saved API keys from IndexedDB (if user opted in)
-    try {
-        const savedKeys = await storage.loadAllApiKeys();
-        for (const [provider, apiKey] of Object.entries(savedKeys)) {
-            if (apiKey) {
-                llmService.setApiKey(provider, apiKey);
-                console.log(`coOCR/HTR: Loaded persistent ${provider} API key`);
-            }
-        }
-    } catch {
-        // IndexedDB not available or empty -- no problem
-    }
-
-    // Try to load local config file (for local development)
-    const _hasLocalConfig = await loadLocalConfig();
 
     // Configure Ollama
     if (settings?.ollamaEndpoint) {
@@ -159,8 +94,7 @@ async function initApp() {
         }
     }
 
-    // Dialogs initialized on import, before keys and model were restored above
-    dialogManager.updateModelIndicatorWithValidation();
+    await dialogManager.loadSavedApiKeys();
 
     // Initialize UI components
     initViewer();
@@ -185,6 +119,9 @@ async function initApp() {
         if (btnDescribe) btnDescribe.disabled = !hasDoc;
         if (btnExport) btnExport.disabled = !hasExportable;
     };
+    for (const event of ['sessionCleared', 'sessionRestored', 'documentLoaded']) {
+        appState.addEventListener(event, () => hide('demoIndicator'));
+    }
     syncDocumentActionButtons();
     for (const ev of ['documentLoaded', 'pagesLoaded', 'sessionRestored', 'sessionCleared', 'transcriptionComplete']) {
         appState.addEventListener(ev, syncDocumentActionButtons);
@@ -374,10 +311,8 @@ async function showWelcomeOverlay(projects) {
                 await createNewProject();
             } else if (action === 'load-demo') {
                 closeOverlay();
-                const samples = samplesService.getSamples();
-                if (samples.length > 0) {
-                    await samplesService.loadSample(samples[0].id);
-                }
+                const samples = await samplesService.getSamples();
+                await loadDemo(samples[0]?.id);
             } else if (action === 'upload') {
                 closeOverlay();
                 uploadManager.openFilePicker('image');
@@ -1136,20 +1071,24 @@ async function initSamplesMenu() {
         samplesMenu.classList.remove('visible');
         uploadDropdown?.classList.remove('open');
 
-        try {
-            dialogManager.showToast(t('toast.loadingSample'), 'info');
-            const sample = await samplesService.loadSample(sampleId);
-
-            // Mark as demo and show indicator
-            appState.isDemo = true;
-            showDemoIndicator(true);
-
-            dialogManager.showToast(t('toast.loadedSample', { name: sample.name }), 'success');
-        } catch (error) {
-            console.error('Failed to load sample:', error);
-            dialogManager.showToast(t('toast.sampleFailed', { message: error.message }), 'error');
-        }
+        await loadDemo(sampleId);
     });
+}
+
+async function loadDemo(sampleId) {
+    try {
+        dialogManager.showToast(t('toast.loadingSample'), 'info');
+        const sample = await samplesService.loadSample(sampleId);
+
+        // Mark as demo and show indicator
+        appState.isDemo = true;
+        show('demoIndicator');
+
+        dialogManager.showToast(t('toast.loadedSample', { name: sample.name }), 'success');
+    } catch (error) {
+        console.error('Failed to load sample:', error);
+        dialogManager.showToast(t('toast.sampleFailed', { message: error.message }), 'error');
+    }
 }
 
 /**
@@ -1256,16 +1195,6 @@ function updateWorkflowStep(stepNum, state) {
                 prevStep.classList.add('completed');
             }
         }
-    }
-}
-
-/**
- * Show demo indicator when demo data is active
- */
-function showDemoIndicator(show = true) {
-    const demoIndicator = document.getElementById('demoIndicator');
-    if (demoIndicator) {
-        demoIndicator.style.display = show ? 'flex' : 'none';
     }
 }
 

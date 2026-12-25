@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test, expect } from './fixtures.js';
 
 test.beforeEach(async ({ page }) => {
@@ -7,18 +8,18 @@ test.beforeEach(async ({ page }) => {
     const initialized = page.waitForEvent('console', msg => msg.text() === 'coOCR/HTR: Initialized');
     await page.goto('/');
     await initialized;
-    await page.evaluate(async () => {
+    const xml = readFileSync('samples/wecker/0010_p010.xml', 'utf8');
+    await page.evaluate(async xml => {
         const { appState } = await import('/js/state.js');
         const { importPageXML } = await import('/js/services/parsers/page-xml.js');
         await appState.ensureProject('PAGE layout');
         appState.setPages([{ id: 'a', filename: 'first.jpg' }, { id: 'b', filename: 'second.jpg' }]);
         appState.setPageTranscription('b', { raw: 'Second page' });
-        const xml = await (await fetch('/samples/wecker/0010_p010.xml')).text();
         importPageXML(xml);
         const lines = appState.getState().transcription.raw.split('\n');
         lines.splice(1, 0, '[new line]');
         appState.setTranscriptionRaw(lines.join('\n'), { syncSegments: true });
-    });
+    }, xml);
 });
 
 test('only PAGE offers the inserted line, persists selection and reports storage failure', async ({ page }) => {

@@ -50,6 +50,7 @@ class DialogManager {
     constructor() {
         this.dialogs = {};
         this.currentProvider = 'gemini';
+        this.persistedKeys = new Set();
         this.iiifManifestData = null;
     }
 
@@ -76,7 +77,6 @@ class DialogManager {
         }
 
         this.bindEvents();
-        this.loadSavedApiKeys();
         this.loadSavedSettings();
     }
 
@@ -214,6 +214,13 @@ class DialogManager {
         const validationApiKeyWrapper = getById('validationApiKeyWrapper');
         const validationApiKeyInput = getById('validationApiKey');
 
+        const updateSaveButton = () => {
+            if (!securityCheckbox || !saveBtn) return;
+            const validation = this._getProviderFromValidationModel(validationModelSelect?.value);
+            const needsKey = this.currentProvider !== 'ollama' || (validation && validation !== 'ollama');
+            saveBtn.disabled = !!needsKey && !securityCheckbox.checked;
+        };
+
         // Update UI based on selected model
         const updateUIForModel = () => {
             const modelValue = modelSelect?.value || '';
@@ -235,6 +242,15 @@ class DialogManager {
                     customModelInput.focus();
                 } else {
                     customModelInput.style.display = 'none';
+                }
+            }
+
+            // A key and its storage preference belong to one provider only.
+            if (this.currentProvider !== provider) {
+                this.fillKeyField(provider);
+                if (validationModelSelect) {
+                    validationModelSelect.value = '';
+                    validationModelSelect.dispatchEvent(new Event('change'));
                 }
             }
 
@@ -266,27 +282,16 @@ class DialogManager {
                 validationSection.hidden = !isOcrOnly;
             }
 
-            // Auto-fill validation provider if same API key exists
-            if (isOcrOnly && validationModelSelect) {
-                this._autoFillValidationProvider();
-            }
-
-            // Update save button state
-            if (securityCheckbox && saveBtn) {
-                if (provider === 'ollama') {
-                    saveBtn.disabled = false;
-                } else {
-                    saveBtn.disabled = !securityCheckbox.checked;
-                }
-            }
-
             this.currentProvider = provider;
+            updateSaveButton();
         };
 
         // Update validation UI when validation model changes
         const updateValidationUI = () => {
             const validationModelValue = validationModelSelect?.value || '';
             const validationProvider = this._getProviderFromValidationModel(validationModelValue);
+            this.fillKeyField(validationProvider, true);
+            updateSaveButton();
 
             // Show/hide validation API key wrapper (hidden for Ollama or empty selection)
             if (validationApiKeyWrapper) {
@@ -295,12 +300,6 @@ class DialogManager {
                 // Update placeholder and link
                 if (validationApiKeyInput && validationProvider && validationProvider !== 'ollama') {
                     validationApiKeyInput.placeholder = API_KEY_PLACEHOLDERS[validationProvider] || 'API Key';
-
-                    // Auto-fill from memory if available
-                    const memoryKey = llmService.providers[validationProvider]?.apiKey;
-                    if (memoryKey && !validationApiKeyInput.value) {
-                        validationApiKeyInput.value = memoryKey;
-                    }
                 }
 
                 const validationApiKeyLink = getById('validationApiKeyLink');
@@ -331,17 +330,7 @@ class DialogManager {
             validationModelSelect.addEventListener('change', updateValidationUI);
         }
 
-        // Security acknowledgment checkbox
-        if (securityCheckbox && saveBtn) {
-            securityCheckbox.addEventListener('change', () => {
-                const provider = this.currentProvider;
-                if (provider === 'ollama') {
-                    saveBtn.disabled = false;
-                } else {
-                    saveBtn.disabled = !securityCheckbox.checked;
-                }
-            });
-        }
+        securityCheckbox?.addEventListener('change', updateSaveButton);
 
         // Save button click handler
         if (saveBtn) {
@@ -383,6 +372,7 @@ class DialogManager {
 
         // Initial UI update
         updateUIForModel();
+        updateValidationUI();
     }
 
     /**
@@ -452,36 +442,12 @@ class DialogManager {
         return null;
     }
 
-    /**
-     * Auto-fill validation provider if same API key exists
-     * Skips if explicit validation config already loaded from settings
-     */
-    _autoFillValidationProvider() {
-        const validationModelSelect = getById('validationModel');
-        if (!validationModelSelect || validationModelSelect.value) return; // Already selected
-
-        // Skip auto-fill if explicit validation config exists (to prevent overriding saved config)
-        if (llmService.hasValidationProviderConfigured && llmService.hasValidationProviderConfigured()) {
-            console.log('[Dialogs] Skip auto-fill - explicit validation config exists');
-            return;
-        }
-
-        // Check which cloud providers have API keys configured
-        const providers = ['gemini', 'openai', 'anthropic'];
-        for (const provider of providers) {
-            if (llmService.providers[provider]?.apiKey) {
-                // Pre-select first option of this provider
-                const option = validationModelSelect.querySelector(
-                    `option[data-provider="${provider}"]`
-                );
-                if (option) {
-                    validationModelSelect.value = option.value;
-                    validationModelSelect.dispatchEvent(new Event('change'));
-                    console.log(`[Dialogs] Auto-filled validation provider: ${provider}`);
-                    break;
-                }
-            }
-        }
+    fillKeyField(provider, validation = false) {
+        const input = getById(validation ? 'validationApiKey' : 'llmApiKey');
+        const persist = getById(validation ? 'validationApiKeyPersist' : 'apiKeyPersist');
+        const key = validation && provider ? llmService.getValidationApiKey(provider) : null;
+        if (input) input.value = key || llmService.providers[provider]?.apiKey || '';
+        if (persist) persist.checked = this.persistedKeys.has(validation ? provider + '_validation' : provider);
     }
 
     /**
@@ -494,11 +460,6 @@ class DialogManager {
 
         if (apiKeyInput) {
             apiKeyInput.placeholder = API_KEY_PLACEHOLDERS[provider] || 'API Key';
-            // Load key from memory if available
-            const memoryKey = llmService.providers[provider]?.apiKey;
-            if (memoryKey) {
-                apiKeyInput.value = memoryKey;
-            }
         }
 
         if (apiKeyLink && API_KEY_URLS[provider]) {
@@ -949,6 +910,11 @@ class DialogManager {
                 if (confirmed) {
                     try {
                         await storage.deleteAllApiKeys();
+                        llmService.clearApiKeys();
+                        this.persistedKeys.clear();
+                        this.fillKeyField(null);
+                        this.fillKeyField(null, true);
+                        this.updateModelIndicatorWithValidation();
                         this.showToast(t('toast.apiKeysDeleted'), 'success');
                     } catch (err) {
                         console.error('[Settings] Delete API keys failed:', err);
@@ -1150,25 +1116,9 @@ class DialogManager {
             modelSelect.dispatchEvent(new Event('change'));
         }
 
-        // Update save button state based on current provider
         const provider = this.getProviderFromModel(savedModel);
-        const securityCheckbox = getById('securityAcknowledge');
-        const saveBtn = select('#saveApiKeys', this.dialogs.apiKey);
-
-        if (securityCheckbox && saveBtn) {
-            if (provider === 'ollama') {
-                saveBtn.disabled = false;
-            } else {
-                saveBtn.disabled = !securityCheckbox.checked;
-            }
-        }
-
-        // Load API key from memory if available
-        const apiKeyInput = getById('llmApiKey');
-        if (apiKeyInput && provider !== 'ollama') {
-            const memoryKey = llmService.providers[provider]?.apiKey;
-            apiKeyInput.value = memoryKey || '';
-        }
+        this.fillKeyField(provider);
+        this.restoreValidationSelection(settings);
     }
 
     /**
@@ -1205,85 +1155,43 @@ class DialogManager {
             llmService.setEndpoint('azure-mistral', settings.azureEndpoint);
         }
 
-        // Load saved model
-        const savedModel = settings.activeModel || 'gemini-3-flash-preview';
-        const modelSelect = getById('llmModel');
-        const customModelInput = getById('llmModelCustom');
-
-        if (modelSelect) {
-            const options = Array.from(modelSelect.options);
-            const found = options.find(opt => opt.value === savedModel);
-
-            if (found) {
-                modelSelect.value = savedModel;
-            } else {
-                // Custom model
-                modelSelect.value = 'custom';
-                if (customModelInput) {
-                    customModelInput.style.display = 'block';
-                    customModelInput.value = savedModel;
-                }
-            }
-        }
-
-        // Load persistent API keys from IndexedDB (if previously saved)
         try {
             const savedKeys = await storage.loadAllApiKeys();
-            for (const [provider, apiKey] of Object.entries(savedKeys)) {
-                // Skip validation keys - they're loaded separately via validation config path
-                if (provider.endsWith('_validation')) {
-                    continue;
-                }
-                if (apiKey) {
-                    llmService.setApiKey(provider, apiKey);
-                }
+            for (const [id, apiKey] of Object.entries(savedKeys)) {
+                if (!apiKey) continue;
+                const provider = id.replace(/_validation$/, '');
+                if (!Object.hasOwn(llmService.providers, provider)) continue;
+                if (id === provider) llmService.setApiKey(provider, apiKey);
+                else llmService.setValidationApiKey(provider, apiKey);
+                this.persistedKeys.add(id);
             }
         } catch (err) {
             console.warn('[Dialogs] Failed to load persistent API keys:', err);
         }
 
-        // Load validation provider configuration
-        const validationConfig = await storage.loadValidationProviderConfig();
-        if (validationConfig) {
-            llmService.setValidationProvider(
-                validationConfig.provider,
-                validationConfig.model
-            );
-
-            // Set validation model select to saved value (before auto-fill runs)
-            const validationModelSelect = getById('validationModel');
-            if (validationModelSelect) {
-                // Find matching option by provider and model
-                const modelValue = validationConfig.provider === 'ollama'
-                    ? `ollama:${validationConfig.model}`
-                    : validationConfig.model;
-
-                const matchingOption = Array.from(validationModelSelect.options).find(
-                    opt => opt.value === modelValue
-                );
-
-                if (matchingOption) {
-                    validationModelSelect.value = modelValue;
-                    // Trigger change event to update validation UI
-                    validationModelSelect.dispatchEvent(new Event('change'));
-                }
-            }
-
-            // Load validation API key from IndexedDB if persisted
-            try {
-                const validationApiKey = await storage.loadApiKey(validationConfig.provider, true);
-                if (validationApiKey) {
-                    // Use separate validation API key storage to prevent overwriting transcription key
-                    llmService.setValidationApiKey(validationConfig.provider, validationApiKey);
-                    console.log(`[Dialogs] Loaded validation API key for ${validationConfig.provider}`);
-                }
-            } catch (err) {
-                console.warn('[Dialogs] Failed to load validation API key:', err);
-            }
-        }
-
+        this.restoreValidationSelection(settings);
         // Update model indicator with saved model
         this.updateModelIndicatorWithValidation();
+    }
+
+    restoreValidationSelection(settings) {
+        const select = getById('validationModel');
+        if (!select) return;
+        // Older versions automatically selected a cloud provider when a key
+        // existed. Only restore deliberate choices and legacy local models.
+        const { validationProvider, validationModel, activeModel } = settings;
+        const local = validationProvider === 'ollama';
+        const value = local ? 'ollama:' + validationModel : validationModel;
+        const option = Array.from(select.options).find(opt =>
+            opt.value === value && opt.dataset.provider === validationProvider);
+        if (option && (local || settings.validationExplicit === true) && this._isModelOcrOnly(activeModel || '')) {
+            select.value = value;
+            llmService.setValidationProvider(validationProvider, validationModel);
+        } else {
+            select.value = '';
+            llmService.clearValidationProvider();
+        }
+        select.dispatchEvent(new Event('change'));
     }
 
     /**
@@ -1336,6 +1244,7 @@ class DialogManager {
             if (persistCheckbox?.checked && apiKey) {
                 try {
                     await storage.saveApiKey(provider, apiKey, false);
+                    this.persistedKeys.add(provider);
                 } catch (err) {
                     console.warn('[Dialogs] Failed to persist API key:', err);
                 }
@@ -1347,6 +1256,7 @@ class DialogManager {
         if (provider !== 'ollama' && !persistCheckbox?.checked) {
             try {
                 await storage.deleteApiKey(provider, false);
+                this.persistedKeys.delete(provider);
             } catch (err) {
                 console.warn('[Dialogs] Failed to delete persisted API key:', err);
             }
@@ -1380,7 +1290,9 @@ class DialogManager {
             llmService.setValidationProvider(validationProvider, actualValidationModel);
 
             // Save to storage
-            storage.saveValidationProviderConfig(validationProvider, actualValidationModel);
+            settings.validationProvider = validationProvider;
+            settings.validationModel = actualValidationModel;
+            settings.validationExplicit = true;
 
             // Save validation API key
             if (validationProvider !== 'ollama' && validationApiKeyInput?.value) {
@@ -1390,6 +1302,7 @@ class DialogManager {
 
                 if (validationPersistCheckbox?.checked) {
                     await storage.saveApiKey(validationProvider, validationApiKey, true);
+                    this.persistedKeys.add(validationProvider + '_validation');
                 }
             }
 
@@ -1398,6 +1311,7 @@ class DialogManager {
             if (validationProvider !== 'ollama' && !validationPersistCheckbox?.checked) {
                 try {
                     await storage.deleteApiKey(validationProvider, true);
+                    this.persistedKeys.delete(validationProvider + '_validation');
                 } catch (err) {
                     console.warn('[Dialogs] Failed to delete persisted validation key:', err);
                 }
@@ -1407,7 +1321,9 @@ class DialogManager {
         } else {
             // Clear validation provider if not OCR-only or no validation provider selected
             llmService.clearValidationProvider();
-            storage.clearValidationProviderConfig();
+            settings.validationProvider = null;
+            settings.validationModel = null;
+            settings.validationExplicit = false;
             console.log('[Dialogs] Validation provider cleared');
         }
 
@@ -1658,43 +1574,19 @@ class DialogManager {
         const modelSelect = getById('llmModel');
         if (!modelSelect) return;
 
-        // Filter to vision models
-        const visionModels = models.filter(m =>
-            m.includes('llava') || m.includes('vision') || m.includes('vl') || m.includes('deepseek')
+        // Keep the current selection and cloud choices, even if the server
+        // returns no models. Resetting the whole list could select a new provider.
+        const group = Array.from(modelSelect.querySelectorAll('optgroup')).find(
+            item => item.querySelector('option[value^="ollama:"]')
         );
-
-        modelSelect.innerHTML = '';
-
-        // Add found vision models first (with ollama: prefix for provider detection)
-        if (visionModels.length > 0) {
-            visionModels.forEach((model, i) => {
-                const option = document.createElement('option');
-                option.value = `ollama:${model}`; // Add prefix for provider detection
-                option.textContent = model + (i === 0 ? ` ${t('dynamic.recommended')}` : '');
-                if (i === 0) option.selected = true;
-                modelSelect.appendChild(option);
-            });
+        if (!group) return;
+        const known = new Set(Array.from(modelSelect.options, opt => opt.value));
+        for (const model of models) {
+            const value = 'ollama:' + model;
+            if (known.has(value)) continue;
+            group.appendChild(new Option(model, value));
+            known.add(value);
         }
-
-        // Add other models
-        const otherModels = models.filter(m => !visionModels.includes(m));
-        if (otherModels.length > 0) {
-            const optgroup = document.createElement('optgroup');
-            optgroup.label = t('dynamic.otherModels');
-            otherModels.forEach(model => {
-                const option = document.createElement('option');
-                option.value = `ollama:${model}`; // Add prefix for provider detection
-                option.textContent = model;
-                optgroup.appendChild(option);
-            });
-            modelSelect.appendChild(optgroup);
-        }
-
-        // Add custom option
-        const customOption = document.createElement('option');
-        customOption.value = 'custom';
-        customOption.textContent = t('dynamic.customModel');
-        modelSelect.appendChild(customOption);
     }
 
     /**

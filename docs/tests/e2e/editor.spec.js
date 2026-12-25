@@ -20,7 +20,7 @@ async function openApp(page, lang = 'en') {
 async function loadSample(page) {
     await page.evaluate(async () => {
         const { samplesService } = await import('/js/services/samples.js');
-        await samplesService.loadSample('wecker-p015');
+        await samplesService.loadSample('seed-ledger');
     });
     await page.waitForSelector('#transcriptionText');
 }

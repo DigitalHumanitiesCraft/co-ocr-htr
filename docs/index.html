@@ -631,7 +631,7 @@
                             <li data-i18n="dialog.llmConfig.learnMoreList2">Set spending limits with your provider</li>
                             <li data-i18n="dialog.llmConfig.learnMoreList3">For sensitive documents: Use Ollama locally</li>
                         </ul>
-                        <p class="security-local-hint"><strong data-i18n="dialog.llmConfig.localTip">Tip for local use:</strong> <span data-i18n="dialog.llmConfig.localTipText">When running the tool locally, you can create a config.local.js file (see config.local.example.js). Your keys will then be loaded automatically.</span></p>
+                        <p class="security-local-hint"><strong data-i18n="dialog.llmConfig.localTip">Local use</strong> <span data-i18n="dialog.llmConfig.localTipText">You can correct and export PAGE XML without a key. Keep credentials outside the web folder.</span></p>
                     </details>
                     <label class="security-acknowledge">
                         <input type="checkbox" id="securityAcknowledge">
@@ -719,14 +719,14 @@
                     </svg>
                     <p>
                         <strong data-i18n="dialog.llmConfig.ocrOnlyWarning">OCR-only model selected.</strong>
-                        <span data-i18n="dialog.llmConfig.ocrOnlyText">This model cannot validate text. Select a language model for validation or leave empty to use automatic fallback.</span>
+                        <span data-i18n="dialog.llmConfig.ocrOnlyText">This model transcribes images. Choose a separate model only if you want it to review the text.</span>
                     </p>
                 </div>
 
                 <div class="input-wrapper">
                     <label for="validationModel" data-i18n="dialog.llmConfig.validationModel">Validation Model (Optional)</label>
                     <select id="validationModel">
-                        <option value="">-- Auto-detect fallback --</option>
+                        <option value="" data-i18n="dialog.llmConfig.autoDetect">Rule checks only</option>
                         <optgroup label="Google Gemini">
                             <option value="gemini-3-flash-preview" data-provider="gemini">Gemini 3 Flash (recommended)</option>
                             <option value="gemini-3-pro-preview" data-provider="gemini">Gemini 3 Pro</option>
@@ -745,7 +745,7 @@
                             <option value="ollama:phi3" data-provider="ollama">Phi-3</option>
                         </optgroup>
                     </select>
-                    <span class="input-hint" data-i18n="dialog.llmConfig.fallbackHint">Leave empty to use automatic fallback detection</span>
+                    <span class="input-hint" data-i18n="dialog.llmConfig.fallbackHint">Choosing a cloud model sends the text to that provider during review.</span>
                 </div>
 
                 <!-- Validation API Key (hidden for Ollama) -->
