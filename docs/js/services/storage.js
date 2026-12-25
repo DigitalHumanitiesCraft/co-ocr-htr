@@ -89,7 +89,7 @@ class StorageService {
 
   /**
    * Transaction helper -- opens a store and passes it to a callback.
-   * @param {string} storeName
+   * @param {string|string[]} storeName - The callback receives the first store.
    * @param {'readonly'|'readwrite'} mode
    * @param {function(IDBObjectStore): IDBRequest|void} callback
    * @returns {Promise<*>}
@@ -98,7 +98,7 @@ class StorageService {
     const db = await this._initDB();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(storeName, mode);
-      const request = callback(tx.objectStore(storeName));
+      const request = callback(tx.objectStore(Array.isArray(storeName) ? storeName[0] : storeName));
 
       // A request's success event precedes the commit, and a quota error can still abort
       // the transaction afterwards, so only oncomplete means the data is stored
@@ -348,7 +348,24 @@ class StorageService {
     }
     const copy = localStorage.getItem(key);
     try {
-      await this._withStore(IDB_STORES.SESSIONS, 'readwrite', (store) => store.put(record));
+      // On pagehide the browser may close before a second transaction starts.
+      // Commit the resume summary with the text, including on recovery.
+      await this._withStore([IDB_STORES.SESSIONS, IDB_STORES.PROJECTS], 'readwrite', store => {
+        const projects = store.transaction.objectStore(IDB_STORES.PROJECTS);
+        const project = projects.get(projectId);
+        project.onsuccess = () => {
+          if (!project.result) return;
+          projects.put({
+            ...project.result,
+            filename: record.document?.filename || record.pages?.[0]?.filename || '',
+            pageCount: Math.max(1, record.pages?.length || 0),
+            hasTranscription: Boolean(record.transcription?.segments?.length ||
+              record.transcription?.raw?.trim() || Object.keys(record.pageTranscriptions || {}).length),
+            updatedAt: record.savedAt
+          });
+        };
+        return store.put(record);
+      });
     } catch (error) {
       // Only this save: another one may carry the same millisecond
       this._savedStates.set(projectId, states().filter((_, i, all) => i !== all.lastIndexOf(record.savedAt)));
@@ -357,6 +374,10 @@ class StorageService {
     this._savedStates.set(projectId, states().slice(states().indexOf(record.savedAt)));
     // A copy written while this save was running is newer and stays
     if (localStorage.getItem(key) === copy) localStorage.removeItem(key);
+  }
+
+  hasPendingSession(projectId) {
+    return localStorage.getItem(this._unsavedKey(projectId)) !== null;
   }
 
   _unsavedKey(projectId) {

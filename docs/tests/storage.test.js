@@ -196,6 +196,17 @@ describe('StorageService', () => {
   });
 
   describe('Sessions (IndexedDB)', () => {
+    it('updates the project summary when recovering a rolled-back session', async () => {
+      await storage.createProject({ id: 'proj1', name: 'Ledger', pageCount: 0, hasTranscription: false });
+      close(storage, 'last correction');
+      expect(storage.hasPendingSession('proj1')).toBe(true);
+      await storage.loadSession('proj1');
+      expect(await storage.getProject('proj1')).toMatchObject({
+        name: 'Ledger', pageCount: 1, hasTranscription: true
+      });
+      expect(storage.hasPendingSession('proj1')).toBe(false);
+    });
+
     it('should save and load session data', async () => {
       const sessionData = {
         document: { id: 'doc1', filename: 'test.jpg' },

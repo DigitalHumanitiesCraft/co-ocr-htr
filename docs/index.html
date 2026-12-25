@@ -666,7 +666,7 @@
                         </select>
                         <input type="text" id="llmModelCustom" class="custom-input" placeholder="e.g. gpt-5.2, claude-sonnet-5-5, gemini-..." style="display: none;">
                     </div>
-                    <span class="input-hint" id="llmModelHint" data-i18n="dialog.llmConfig.modelHint">Gemini 3 Flash for fast results, Pro for complex handwriting.</span>
+                    <span class="input-hint" id="llmModelHint" data-i18n="dialog.llmConfig.modelHint">Choose a model only for automatic transcription or review.</span>
                 </div>
 
                 <!-- API Key (hidden for Ollama) -->
@@ -691,7 +691,7 @@
                         <input type="text" id="ollamaEndpoint" value="http://localhost:11434" placeholder="http://localhost:11434">
                         <button type="button" class="btn btn-secondary btn-sm" id="ollamaRefreshModels" data-i18n="dialog.llmConfig.loadModels">Load Models</button>
                     </div>
-                    <span class="input-hint" data-i18n="dialog.llmConfig.ollamaHint">Ollama must run locally: ollama serve</span>
+                    <span class="input-hint" data-i18n="dialog.llmConfig.ollamaHint">Start the local server with ollama serve.</span>
                 </div>
 
                 <!-- Azure-specific: Endpoint (shown when Azure Mistral model selected) -->

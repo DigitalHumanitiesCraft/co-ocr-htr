@@ -1282,17 +1282,6 @@ class AppState extends EventTarget {
         batchValidations: this.data.batchValidations
       }, unloading);
 
-      // Update project metadata
-      const hasTranscription = this.data.transcription?.segments?.length > 0 ||
-        this.data.transcription?.raw?.trim().length > 0 ||
-        Object.keys(this.data.pageTranscriptions).length > 0;
-
-      await storage.updateProject(projectId, {
-        filename: this.data.document.filename || this.data.pages[0]?.filename || '',
-        pageCount: Math.max(1, this.data.pages.length),
-        hasTranscription
-      });
-
       this._emit('sessionSaved');
     } catch (error) {
       console.error('[State] Save session failed:', error.message);

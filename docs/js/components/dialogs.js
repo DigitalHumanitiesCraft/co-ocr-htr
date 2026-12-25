@@ -294,8 +294,11 @@ class DialogManager {
             updateSaveButton();
 
             // Show/hide validation API key wrapper (hidden for Ollama or empty selection)
+            const keyHidden = !validationModelValue || validationProvider === 'ollama';
+            const persistLabel = getById('validationApiKeyPersist')?.closest('label');
+            if (persistLabel) persistLabel.hidden = keyHidden;
             if (validationApiKeyWrapper) {
-                validationApiKeyWrapper.hidden = !validationModelValue || validationProvider === 'ollama';
+                validationApiKeyWrapper.hidden = keyHidden;
 
                 // Update placeholder and link
                 if (validationApiKeyInput && validationProvider && validationProvider !== 'ollama') {

@@ -40,6 +40,9 @@ test('a first visit supports correction and download without a provider', async 
     const file = await download;
     expect(await readFile(await file.path(), 'utf8')).toContain('SEED LEDGER');
     expect(external).toEqual([]);
+    await page.reload();
+    await expect(page.locator('.session-info .status-success')).toBeVisible();
+    await expect(page.locator('.session-info')).toContainText('ledger.png');
 });
 
 test('a missing demo transcription leaves the current edits intact', async ({ page }) => {

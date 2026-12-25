@@ -198,6 +198,10 @@ async function handleStartup() {
 
     // If there's an active project, always offer to restore (existing behavior)
     if (activeProjectId && projects.length > 0) {
+        // Recover interrupted saves before the resume dialog reads the summary.
+        if (storage.hasPendingSession(activeProjectId)) {
+            await storage.loadSession(activeProjectId);
+        }
         await checkForProjects();
         return;
     }

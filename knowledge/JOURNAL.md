@@ -21,6 +21,8 @@ The welcome dialog and the upload menu share the same demo loader. A synthetic l
 
 The editor no longer imports a local key file. Recognition-only models use rule checks unless a separate validator is explicitly selected. The model dialog separates credentials by provider. Invalid or empty PAGE documents leave the current transcription intact.
 
+A rapid reload on the deployed site exposed a stale resume summary. Session content and the project summary now share a single IndexedDB transaction. Startup recovers a pending copy before showing the page count and transcription status.
+
 ESLint, Vitest and Chromium passed locally. The first-visit browser check reads back the corrected text from a download and rejects external traffic. Provider requests were simulated. Recognition accuracy and live provider compatibility remain outside the scope of these checks.
 
 ---
