@@ -27,17 +27,33 @@ test('cancel stops a hanging transcription', async ({ page }) => {
         const { llmService } = await import('/js/services/llm.js');
         const { transcriptionManager } = await import('/js/components/transcription.js');
         await samplesService.loadSample('seed-ledger');
+        // WebKit can omit Playwright's requestfailed event for a stalled route.
+        // Observe the browser's own fetch promise and the signal passed to it.
+        const fetchRequest = window.fetch.bind(window);
+        window.fetch = async (input, init) => {
+            try {
+                return await fetchRequest(input, init);
+            } catch (error) {
+                if (init?.signal?.aborted && error.name === 'AbortError') {
+                    document.dispatchEvent(new CustomEvent('fetchAborted', {
+                        detail: input instanceof Request ? input.url : String(input)
+                    }));
+                }
+                throw error;
+            }
+        };
         llmService.setApiKey('gemini', 'test-fake-key');
         transcriptionManager.handleTranscribe();
     });
 
     const pending = await request;
-    const failed = page.waitForEvent('requestfailed', req => req === pending);
+    const aborted = page.evaluate(() => new Promise(resolve => {
+        document.addEventListener('fetchAborted', event => resolve(/** @type {CustomEvent} */ (event).detail), { once: true });
+    }));
     const cancel = page.locator('#cancelTranscription');
     await expect(cancel).toBeVisible();
     await cancel.click();
-    // The pending route never responds. Only cancellation can finish it here.
-    expect((await failed).failure().errorText).toMatch(/^(net::ERR_ABORTED|NS_BINDING_ABORTED|Load request cancelled)$/);
+    expect(await aborted).toBe(pending.url());
 
     await expect(page.locator('.toast-info .toast-message').last()).toBeVisible();
     await expect(page.locator('#editorLoadingOverlay')).toBeHidden();
