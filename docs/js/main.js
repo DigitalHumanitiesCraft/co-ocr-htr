@@ -398,7 +398,7 @@ async function initSamplesMenu() {
             const tooltip = generateSampleTooltip(sample);
 
             return `
-            <button class="samples-menu-item" data-sample-id="${escapeHtml(sample.id)}">
+            <button class="samples-menu-item" tabindex="0" data-sample-id="${escapeHtml(sample.id)}">
                 <div class="sample-header">
                     <span class="sample-name">${escapeHtml(sample.name)}</span>
                     <span class="sample-badges">
@@ -458,9 +458,7 @@ async function initSamplesMenu() {
         uploadDropdown?.classList.add('open');
         uploadMenu.classList.remove('visible');
         samplesMenu?.classList.add('visible');
-        // The menu fades in via a visibility transition and takes focus only
-        // once visible; keyboard users then continue in the list
-        setTimeout(() => samplesMenu?.querySelector('button')?.focus(), 250);
+        samplesMenu?.querySelector('button')?.focus();
     });
     document.getElementById('emptyLoadIIIF')?.addEventListener('click', (e) => {
         e.stopPropagation();

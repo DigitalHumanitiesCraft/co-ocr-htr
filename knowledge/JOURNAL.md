@@ -17,7 +17,7 @@ See the [maintenance notes](IMPROVEMENTS.md) for the limits of browser storage, 
 
 ## 2026-12-25 | Browser coverage
 
-The [test suite](TESTING.md) exercises the same editor scenarios and cached demo in Chromium, Firefox and WebKit. An immediate reload after a download in Firefox could show an empty project summary. A single-page export now flushes any pending automatic save before triggering the download. The browser test checks the restored correction. WebKit could close a tab after `beforeunload` without firing `pagehide`. Either event now flushes a pending save once. A separate line-number check uses a visible character because Firefox measures an empty text area differently.
+The [test suite](TESTING.md) exercises the same editor scenarios and cached demo in Chromium, Firefox and WebKit. An immediate reload after a download in Firefox could show an empty project summary. A single-page export now flushes any pending automatic save before triggering the download. The browser test checks the restored correction. WebKit could close a tab after `beforeunload` without firing `pagehide`. Either event now flushes a pending save once. The sample menu moves focus as soon as it opens. The PAGE parser removes a leading byte-order mark left in decoded strings by ZIP readers so WebKit can read the XML declaration. A separate line-number check uses a visible character because Firefox measures an empty text area differently.
 
 ## 2026-12-25 | Module boundaries and export fidelity
 

@@ -646,7 +646,8 @@ select.form-input {
   opacity: 0;
   visibility: hidden;
   transform: translateY(-8px);
-  transition: all var(--transition-fast);
+  /* Visibility changes immediately so keyboard focus can move into the menu. */
+  transition: opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .samples-menu.visible {

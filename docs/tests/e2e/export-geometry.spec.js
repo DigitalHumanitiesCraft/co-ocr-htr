@@ -30,7 +30,7 @@ test('upload image and PAGE XML, correct text and download the original geometry
     await page.locator('#exportDialog input[value=xml]').check();
     const download = page.waitForEvent('download');
     await page.locator('#downloadExport').click();
-    const xml = await readFile(await (await download).path(), 'utf8');
+    const xml = new TextDecoder('utf-8', { fatal: true }).decode(await readFile(await (await download).path()));
     await expect(page.locator('.toast-warning .toast-message')).toContainText(/Line 1 .*without Coords/);
 
     const lines = await page.evaluate(source => {

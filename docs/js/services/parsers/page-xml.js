@@ -25,7 +25,9 @@ class PageXMLParser {
      */
     parse(xmlString) {
         const parser = new DOMParser();
-        const doc = parser.parseFromString(xmlString, 'text/xml');
+        // ZIP readers can preserve a decoded byte-order mark. WebKit then sees
+        // text before the XML declaration. Remove only the leading marker.
+        const doc = parser.parseFromString(xmlString.replace(/^\uFEFF/, ''), 'text/xml');
 
         // Check for parsing errors
         const parseError = doc.querySelector('parsererror');
