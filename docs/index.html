@@ -592,6 +592,7 @@
 
             <div class="status-bar-right">
                 <span id="statusProvider"><span data-i18n="status.model">Model:</span> <span class="model-name">Gemini 3 Flash</span></span>
+                <span id="statusNoKey" data-i18n="status.noKey" hidden>No API key</span>
                 <div class="status-indicator status-confident" title="API Connected" data-i18n-title="status.apiConnected" id="statusIndicator"></div>
             </div>
         </footer>
@@ -1062,6 +1063,7 @@
                     </label>
                 </div>
                 <p class="validate-section-hint" id="llmModeHint" data-i18n="validation.llmToggleHint">One API call per page</p>
+                <button type="button" class="btn btn-secondary btn-sm" id="configureReviewBtn" data-i18n="dynamic.configure" hidden>Configure</button>
                 <details class="custom-prompt-details">
                     <summary class="custom-prompt-toggle" data-i18n="validation.customPromptToggle">Use custom prompt (optional)</summary>
                     <div class="custom-prompt-content">
@@ -1165,7 +1167,7 @@
                         <div class="format-card">
                             <div class="format-info">
                                 <span class="format-name" data-i18n="dialog.export.json">JSON</span>
-                                <span class="format-desc" data-i18n="dialog.export.jsonDesc">Full data with metadata and validation</span>
+                                <span class="format-desc" data-i18n="dialog.export.jsonDesc">Text lines and any source positions. Validation and metadata as chosen below.</span>
                             </div>
                         </div>
                     </label>

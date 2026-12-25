@@ -137,6 +137,11 @@ class ValidationPanel {
             this.startValidationBtn.addEventListener('click', () => this.handleValidateClick());
         }
 
+        getById('configureReviewBtn')?.addEventListener('click', () => {
+            this.validateDialog?.close();
+            dialogManager.openDialog('apiKey');
+        });
+
         // Close dialog on backdrop click
         if (this.validateDialog) {
             this.validateDialog.addEventListener('click', (e) => {
@@ -152,6 +157,11 @@ class ValidationPanel {
             this.updateValidateButton(true);
             // Show hint that validation is available
             this.showValidationHint();
+        });
+
+        // A new or deleted key changes what the review section can promise
+        appState.addEventListener('modelConfigChanged', () => {
+            if (!this.isValidating) this.loadPageValidation();
         });
 
         // Listen for document load (reset validation)
@@ -285,6 +295,8 @@ class ValidationPanel {
         if (!llmModeHint) return;
 
         const canValidate = llmService.canValidate();
+        const configureBtn = getById('configureReviewBtn');
+        if (configureBtn) configureBtn.hidden = canValidate;
 
         if (canValidate) {
             const provider = llmService.getValidationProvider()?.name || llmService.getProviderConfig().name;
@@ -298,7 +310,7 @@ class ValidationPanel {
             }
             if (customPromptDetails instanceof HTMLElement) customPromptDetails.style.display = '';
         } else {
-            llmModeHint.textContent = t('dynamic.apiKeyRequiredShort');
+            llmModeHint.textContent = this.reviewUnavailableText();
             if (llmModeItem) llmModeItem.classList.add('disabled');
             if (enableLLMCheckbox) {
                 enableLLMCheckbox.checked = false;
@@ -306,6 +318,17 @@ class ValidationPanel {
             }
             if (customPromptDetails instanceof HTMLElement) customPromptDetails.style.display = 'none';
         }
+    }
+
+    /**
+     * Name what the LLM review lacks: a key for the model in use, or a
+     * separate validation model when the current one only recognises text.
+     */
+    reviewUnavailableText() {
+        const provider = llmService.isOcrOnlyModel()
+            ? llmService.getValidationProvider()?.name
+            : llmService.getProviderConfig().name;
+        return provider ? t('dynamic.reviewNeedsKey', { provider }) : t('dynamic.configureLLM');
     }
 
     /**
@@ -430,15 +453,15 @@ class ValidationPanel {
      */
     showValidationHint() {
         setHTML('ruleBasedContent', `<p class="text-secondary text-xs" style="padding: var(--space-2);">${t('dynamic.clickValidateRules')}</p>`);
-        setHTML('llmReviewContent', `<p class="text-secondary text-xs" style="padding: var(--space-2);">${t('dynamic.clickValidateLLM')}</p>`);
+        setHTML('llmReviewContent', `<p class="text-secondary text-xs" style="padding: var(--space-2);">${llmService.canValidate() ? t('dynamic.clickValidateLLM') : escapeHtml(this.reviewUnavailableText())}</p>`);
     }
 
     /**
      * Clear validation results (e.g., when loading new document)
      */
     clearValidation() {
-        setHTML('ruleBasedContent', `<p class="text-secondary text-xs" style="padding: var(--space-2);">${t('dynamic.runTranscriptionRules')}</p>`);
-        setHTML('llmReviewContent', `<p class="text-secondary text-xs" style="padding: var(--space-2);">${t('dynamic.configureLLM')}</p>`);
+        // Both sections are visible only while the page has text to validate.
+        this.showValidationHint();
 
         // Update badge
         const badge = getById('validationBadge');
@@ -816,7 +839,7 @@ class ValidationPanel {
             this.syncIssueApplyState(null);
             const canValidate = llmService.canValidate();
             if (!canValidate) {
-                return `<p class="text-muted text-xs">${t('dynamic.configureLLMAlt')}</p>`;
+                return `<p class="text-muted text-xs">${escapeHtml(this.reviewUnavailableText())}</p>`;
             }
             return `<p class="text-muted text-xs">${t('dynamic.runValidationLLM')}</p>`;
         }

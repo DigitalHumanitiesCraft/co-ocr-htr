@@ -950,6 +950,13 @@ select.form-input {
   gap: var(--space-4);
 }
 
+/* Narrow windows fit either the model or the missing key. The key decides what works. */
+@media (max-width: 900px) {
+  #statusProvider:has(+ #statusNoKey:not([hidden])) {
+    display: none;
+  }
+}
+
 /* Mobile warning text */
 .mobile-warning-icon {
   margin-bottom: 1rem;

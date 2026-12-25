@@ -15,6 +15,17 @@ Chronological record of design decisions, problem analyses, and architectural ch
 
 See the [maintenance notes](IMPROVEMENTS.md) for the limits of browser storage, line assignment and downstream interoperability. The correction workflow and its regression checks require no provider account.
 
+## 2026-12-25 | Release review findings
+
+An independent release review reported nine findings. Each was reproduced before the change.
+
+- The paths in `doc.xml` of Raitbuch 2 contained a personal home and cloud folder. The prefix is now `/local/`. No other tracked file contained such a path. The [data inventory](../data/README.md#rights-and-sources) states documented sources and rights per folder. The embedded image metadata of `o:szd.151` carry a copyright notice that differs from the CC-BY statement in its metadata files. The project maintainer has to clarify this.
+- The start and restore dialogs no longer open while the editor is hidden. They open once the window is wide enough.
+- An image event after restoring a project or changing pages reset the workflow bar to Transcribe. The bar now derives its steps from the page on screen. The review section shows the same hint after loading a text as after recognition.
+- Missing keys are named before the click. The [interface decisions](DESIGN-SYSTEM.md#workspace) describe where.
+- The translucent surface of the confirmation dialogs reduced text contrast against the dark backdrop. It is now opaque. The start dialog is wider and shows all actions at 1280 x 800 px.
+- The display category for PAGE lines without a score no longer enters the JSON export. TEI and Markdown name the recorded text source and no longer claim that the application generated or transcribed the text.
+
 ## 2026-12-25 | Browser coverage
 
 The [test suite](TESTING.md) exercises the same editor scenarios and cached demo in Chromium, Firefox and WebKit. An immediate reload after a download in Firefox could show an empty project summary. A single-page export now flushes any pending automatic save before triggering the download. The browser test checks the restored correction. WebKit could close a tab after `beforeunload` without firing `pagehide`. Either event now flushes a pending save once. The sample menu moves focus as soon as it opens. The PAGE parser removes a leading byte-order mark left in decoded strings by ZIP readers so WebKit can read the XML declaration. A separate line-number check uses a visible character because Firefox measures an empty text area differently.

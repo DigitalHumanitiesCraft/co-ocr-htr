@@ -21,6 +21,7 @@ vi.mock('../js/viewer.js', () => ({ loadIIIFManifest: vi.fn() }));
 
 import { llmService } from '../js/services/llm.js';
 import { validationPanel } from '../js/components/validation.js';
+import { i18n } from '../js/services/i18n.js';
 
 function checkbox() {
   const box = document.getElementById('enableLLM');
@@ -44,6 +45,32 @@ describe('updateLLMModeHint', () => {
     const box = checkbox();
     expect(box.disabled).toBe(false);
     expect(box.checked).toBe(true);
+  });
+
+  it('should name the missing key and offer the configuration', () => {
+    document.body.innerHTML = `
+      <p id="llmModeHint"></p>
+      <button id="configureReviewBtn"></button>
+      <div id="llmReviewContent"></div>
+    `;
+    const button = document.getElementById('configureReviewBtn');
+    const panel = document.getElementById('llmReviewContent');
+    const params = vi.spyOn(i18n, 't').mockImplementation((key, values) => key + JSON.stringify(values || {}));
+    const canValidate = vi.spyOn(llmService, 'canValidate').mockReturnValue(false);
+    validationPanel.updateLLMModeHint();
+    validationPanel.showValidationHint();
+    expect(button.hidden).toBe(false);
+    for (const text of [document.getElementById('llmModeHint').textContent, panel.textContent]) {
+      expect(text).toContain('dynamic.reviewNeedsKey');
+      expect(text).toContain('Gemini');
+    }
+
+    canValidate.mockReturnValue(true);
+    validationPanel.updateLLMModeHint();
+    validationPanel.showValidationHint();
+    expect(button.hidden).toBe(true);
+    expect(panel.textContent).toContain('dynamic.clickValidateLLM');
+    params.mockRestore();
   });
 
   it('should keep a deliberate uncheck while a key exists', () => {

@@ -46,7 +46,60 @@ test('a first visit supports correction and download without a provider', async 
     await expect(page.locator('.session-info')).toContainText('ledger.png');
     await page.locator('.confirm-dialog [data-action="confirm"]').click();
     await expect(text).toHaveValue(/^SEED LEDGER/);
+    // The restored text counts as transcribed and can be validated
+    await expect(page.locator('.workflow-step[data-step="2"]')).toHaveClass(/completed/);
+    await expect(page.locator('#ruleBasedContent')).toContainText('Validate');
+    await expect(page.locator('#btnValidate')).toBeEnabled();
     expect(external).toEqual([]);
+});
+
+test('the start dialog waits until the editor is visible', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    // Startup runs last, after the upload button is enabled
+    await expect(page.locator('#btnUpload')).toBeEnabled();
+    await page.waitForTimeout(500);
+    await expect(page.locator('.mobile-warning')).toBeVisible();
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.locator('.welcome-overlay')).toBeVisible();
+});
+
+test('the start dialog shows every action at 1280x800 on an opaque surface', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    // German labels are the longer ones
+    await page.addInitScript(() => localStorage.setItem('coocr:lang', 'de'));
+    await page.goto('/');
+    for (const action of ['new-project', 'load-demo', 'upload', 'close']) {
+        await expect(page.locator(`.welcome-overlay [data-action="${action}"]`)).toBeInViewport({ ratio: 1 });
+    }
+    await expect(page.locator('.welcome-overlay')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+});
+
+test('a missing key is named before the click and the controls stay usable', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('[data-action="load-demo"]').click();
+    await expect(page.locator('#transcriptionText')).toHaveValue(/^SEFD LEDGER/);
+    await expect(page.locator('#statusNoKey')).toBeVisible();
+    await expect(page.locator('#llmReviewContent')).toContainText('needs an API key');
+    for (const id of ['#btnTranscribe', '#btnDescribe']) {
+        await expect(page.locator(id)).toHaveAttribute('title', /No .*API key configured/);
+        await expect(page.locator(id)).toBeEnabled();
+    }
+    await page.locator('#btnValidate').click();
+    await page.locator('#configureReviewBtn').click();
+    await expect(page.locator('#apiKeyDialog')).toBeVisible();
+
+    // A local model needs no key. Describing still depends on Gemini.
+    await page.evaluate(async () => {
+        const { llmService } = await import('/js/services/llm.js');
+        const { dialogManager } = await import('/js/components/dialogs.js');
+        llmService.setProvider('ollama');
+        dialogManager.models.updateModelIndicator();
+    });
+    await expect(page.locator('#statusNoKey')).toBeHidden();
+    await expect(page.locator('#btnTranscribe')).not.toHaveAttribute('title', /API key/);
+    await expect(page.locator('#btnDescribe')).toHaveAttribute('title', /Gemini API key/);
 });
 
 test('a missing demo transcription leaves the current edits intact', async ({ page }) => {

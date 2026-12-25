@@ -207,6 +207,11 @@ class DescriptionManager {
         const currentModel = llmService.providers.gemini?.defaultModel || 'gemini-3-pro-preview';
 
         modelInfo.textContent = currentModel;
+        const modelLine = modelInfo.parentElement;
+        const infoBox = modelLine.parentElement;
+        // Without a key no model is in use
+        modelLine.hidden = !hasGeminiKey;
+        if (changeBtn) changeBtn.hidden = !hasGeminiKey;
 
         // Update change button
         if (changeBtn) {
@@ -217,7 +222,7 @@ class DescriptionManager {
         }
 
         // Remove any existing warnings before potentially adding a new one
-        const existingWarnings = modelInfo.parentElement.querySelectorAll('.model-info-warning');
+        const existingWarnings = infoBox.querySelectorAll('.model-info-warning');
         existingWarnings.forEach(el => el.remove());
 
         // Show warning if no Gemini key
@@ -233,7 +238,7 @@ class DescriptionManager {
                 <span>${t('toast.geminiRequired')}</span>
                 <button type="button" class="btn btn-secondary btn-sm" id="configureGeminiBtn">${t('dynamic.configure')}</button>
             `;
-            modelInfo.parentElement.appendChild(warningDiv);
+            infoBox.appendChild(warningDiv);
 
             const configBtn = warningDiv.querySelector('#configureGeminiBtn');
             if (configBtn) {

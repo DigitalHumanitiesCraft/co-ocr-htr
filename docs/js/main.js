@@ -21,6 +21,7 @@ import { checkForProjects, createNewProject, showProjectListDialog, initProjectB
 import { exportService } from './services/export.js';
 import { samplesService } from './services/samples.js';
 import { appState } from './state.js';
+import { hasText } from './pageData.js';
 import { show, hide, setDisabled } from './utils/dom.js';
 import { escapeHtml } from './utils/textFormatting.js';
 // Side-effect import: initializes tooltip positioning
@@ -152,6 +153,14 @@ async function initApp() {
  * Startup handler: show welcome overlay for first-time users, or restore session
  */
 async function handleStartup() {
+    // Same breakpoint as layout.css: below it only the desktop note is visible,
+    // and a modal would cover the note and act on a hidden editor.
+    const narrow = window.matchMedia('(max-width: 768px)');
+    if (narrow.matches) {
+        narrow.addEventListener('change', handleStartup, { once: true });
+        return;
+    }
+
     const settings = storage.loadSettings() || {};
     const welcomeDismissed = settings.welcome_dismissed === true;
     const activeProjectId = storage.getActiveProjectId();
@@ -223,7 +232,7 @@ async function showWelcomeOverlay(projects) {
                         <span class="welcome-action-label">${t('welcome.newProject')}</span>
                         <span class="welcome-action-hint">${t('welcome.newProjectHint')}</span>
                     </button>
-                    <button class="welcome-action-card" data-action="load-demo">
+                    <button class="welcome-action-card" data-action="load-demo" autofocus>
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <circle cx="12" cy="12" r="10"></circle>
                             <polygon points="10 8 16 12 10 16 10 8"></polygon>
@@ -513,10 +522,10 @@ function initGuidedWorkflow() {
     if (!stepper) return;
 
     // Listen to state changes and update stepper
-    appState.addEventListener('imageChanged', () => {
-        updateWorkflowStep(1, 'completed');
-        updateWorkflowStep(2, 'active');
-    });
+    // imageChanged also follows a restored session and a page switch, where the
+    // text is already there. Both events therefore read the state.
+    appState.addEventListener('imageChanged', syncWorkflowStepper);
+    appState.addEventListener('documentLoaded', syncWorkflowStepper);
 
     appState.addEventListener('transcriptionComplete', () => {
         updateWorkflowStep(2, 'completed');
@@ -526,26 +535,6 @@ function initGuidedWorkflow() {
     appState.addEventListener('descriptionComplete', () => {
         updateWorkflowStep(3, 'completed');
         updateWorkflowStep(4, 'active');
-    });
-
-    // Also hide hints when document is loaded (for demo with pre-loaded transcription)
-    appState.addEventListener('documentLoaded', () => {
-        // Check if transcription already exists (e.g., from PAGE-XML)
-        const state = appState.getState();
-        if (state.transcription?.segments?.length > 0) {
-            updateWorkflowStep(2, 'completed');
-            if (state.description?.raw) {
-                updateWorkflowStep(3, 'completed');
-                if (state.validation?.status === 'complete' && !state.validation.llmJudge?.error) {
-                    updateWorkflowStep(4, 'completed');
-                    updateWorkflowStep(5, 'active');
-                } else {
-                    updateWorkflowStep(4, 'active');
-                }
-            } else {
-                updateWorkflowStep(3, 'active');
-            }
-        }
     });
 
     appState.addEventListener('validationComplete', () => {
@@ -563,6 +552,24 @@ function initGuidedWorkflow() {
             updateWorkflowStep(step, step === 1 ? 'active' : '');
         }
     });
+}
+
+/** Derive the steps from the page on screen. */
+function syncWorkflowStepper() {
+    const { image, transcription, description, validation } = appState.getState();
+    const transcribed = hasText(transcription);
+    if (!image.url && !transcribed) return;
+
+    for (let step = 2; step <= 5; step++) updateWorkflowStep(step, '');
+    updateWorkflowStep(1, 'completed');
+    if (!transcribed) {
+        updateWorkflowStep(2, 'active');
+        return;
+    }
+    if (description.raw) updateWorkflowStep(3, 'completed');
+    const validated = validation.status === 'complete';
+    if (validated && !validation.llmJudge?.error) updateWorkflowStep(5, 'active');
+    else updateWorkflowStep(validated || description.raw ? 4 : 3, 'active');
 }
 
 /**

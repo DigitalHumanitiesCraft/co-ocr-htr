@@ -26,11 +26,13 @@ The [layout rules](../docs/css/layout.css) keep the header and workflow bar acro
 |---|---|
 | Above 1200 px | Viewer, transcription and validation start with 40%, 35% and 25% of the available column space. [Resize handles](../docs/js/utils/panelResize.js) retain the selected proportions locally. Use the left and right arrows on a focused handle to resize the panels. Double-click to reset. |
 | Above 768 px through 1200 px | Viewer and transcription share the upper row. Validation spans both columns below them so the Validate button stays available on small laptops and projectors. Column handles disappear. |
-| Up to and including 768 px | A desktop recommendation replaces the workspace. |
+| Up to and including 768 px | A desktop recommendation replaces the workspace. The start and restore dialogs wait until the window is wide enough to show the editor. |
 
 Header controls adapt to panel width. When narrow panels show only icons, keep the action name available to assistive technology. The [accessibility checks](../docs/tests/e2e/accessibility.spec.js) cover selected controls, including keyboard access to the provider dialog. The [layout checks](../docs/tests/e2e/layout-keyboard.spec.js) check the visibility of the Validate button at 1100 px and keyboard navigation among export formats.
 
-The workflow bar shows Load, Transcribe, Describe, Validate and Export in that order. Existing transcriptions can go straight to editing. Describe is optional. Only a description on the page should mark that step complete. The [editor checks](../docs/tests/e2e/editor.spec.js) distinguish a description from a later validation result.
+The workflow bar shows Load, Transcribe, Describe, Validate and Export in that order. Existing transcriptions can go straight to editing. Describe is optional. Only a description on the page should mark that step complete. The bar follows the text, description and review of the page on screen, also after reopening a project or changing pages. The [editor checks](../docs/tests/e2e/editor.spec.js) distinguish a description from a later validation result.
+
+Without a key, the status bar, the tooltips of Transcribe and Describe and the LLM review section name what is missing. The buttons stay enabled because their dialogs lead to the configuration. Describe depends on a Gemini key even when another provider transcribes.
 
 ## Document viewer
 

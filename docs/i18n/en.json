@@ -53,8 +53,10 @@
     "tooltipDesc2": "As configured in the user prompt, the LLM generates a visual description of the document page.",
     "transcribe": "Transcribe",
     "transcribeTitle": "Transcribe document with LLM",
+    "transcribeTitleNoKey": "Transcribe document with LLM. No API key configured yet.",
     "describe": "Describe",
     "describeTitle": "Describe illuminated initials with Gemini",
+    "describeTitleNoKey": "Describe illuminated initials with Gemini. No Gemini API key configured yet.",
     "export": "Export",
     "exportTitle": "Export transcription",
     "undo": "Undo",
@@ -123,7 +125,8 @@
   "status": {
     "model": "Model:",
     "apiConnected": "API Connected",
-    "apiNotConfigured": "No API key configured"
+    "apiNotConfigured": "No API key configured",
+    "noKey": "No API key"
   },
   "dialog": {
     "close": "Close",
@@ -260,7 +263,7 @@
       "plainText": "Plain Text",
       "plainTextDesc": "Plain lines; table rows as tab-separated columns",
       "json": "JSON",
-      "jsonDesc": "Full data with metadata and validation",
+      "jsonDesc": "Text lines and any source positions. Validation and metadata as chosen below.",
       "markdown": "Markdown",
       "markdownDesc": "Formatted table with validation notes",
       "pageXML": "PAGE-XML",
@@ -510,7 +513,7 @@
       "other": "{count} lines changed"
     },
     "noTranscription": "No transcription available.",
-    "clickTranscribe": "Create one with Transcribe (pencil icon in the editor toolbar), or upload a PAGE-XML file.",
+    "clickTranscribe": "Upload a PAGE-XML file, or create one with Transcribe (pencil icon in the editor toolbar). Transcribe needs an API key or a local Ollama model.",
     "structured": "Structured",
     "normalized": "Normalized",
     "diffReadonly": "Read-only - disable diff view to edit",
@@ -526,9 +529,8 @@
     "runTranscriptionFirst": "Run transcription to see validation results.",
     "clickValidateRules": "Click \"Validate\" to run rule-based checks.",
     "clickValidateLLM": "Click \"Validate\" to run LLM Review.",
-    "runTranscriptionRules": "Run transcription to see rule-based checks.",
     "configureLLM": "Choose a validation model for LLM review.",
-    "configureLLMAlt": "Choose a validation model and enter a key if required",
+    "reviewNeedsKey": "LLM review needs an API key for {provider}. The rule-based checks run without one.",
     "runValidationLLM": "Run Validation to generate LLM Review",
     "noValidationIssues": "No validation issues found.",
     "issueCount": {
@@ -539,7 +541,6 @@
     "apply": "Apply",
     "showRationale": "Show rationale",
     "apiCallPerPage": "API call per page",
-    "apiKeyRequiredShort": "Choose a validation model",
     "pageOf": "Page {current} of {total}",
     "pagesMayTakeMinutes": "{count} pages, may take several minutes",
     "pagesCount": {

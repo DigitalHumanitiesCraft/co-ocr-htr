@@ -15,6 +15,10 @@ export function emptyTranscription() {
   };
 }
 
+export function hasText(transcription) {
+  return Boolean(transcription?.raw?.trim() || transcription?.segments?.length);
+}
+
 export function emptyDescription() {
   return { id: null, provider: 'gemini', model: '', customPrompt: '', raw: '', timestamp: null };
 }

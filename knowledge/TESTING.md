@@ -8,7 +8,7 @@ Vitest runs the [unit and integration tests](../docs/tests/) in jsdom. Playwrigh
 
 Use the synthetic ledger for an import through the actual [browser file choosers](../docs/tests/e2e/export-geometry.spec.js). The test corrects the text, inserts a line and inspects the downloaded XML. Only the inserted line should lack coordinates. A warning must identify that line.
 
-The [sample tests](../docs/tests/samples.test.js) check that empty PAGE data leaves the current project intact. The [export tests](../docs/tests/export.test.js) distinguish a source confidence of zero from a missing score. A corrected line keeps its geometry and loses its old score.
+The [sample tests](../docs/tests/samples.test.js) check that empty PAGE data leaves the current project intact. The [export tests](../docs/tests/export.test.js) distinguish a source confidence of zero from a missing score. A corrected line keeps its geometry and loses its old score. The JSON export states a confidence only for lines with a source score.
 
 The [round-trip tests](../docs/tests/page-xml-roundtrip.test.js) check line and block identity, polygons and reading order. [Apply and export](../docs/tests/apply-export-integration.test.js) follows the editor's state update. A correction that makes adjacent readings identical must leave the two source identities distinct. Compare complete ordered sequences because indexing by text collapses duplicate readings. Check [image metadata](../docs/tests/upload-types.test.js) after importing XML without its image, saving and reopening.
 
@@ -36,6 +36,7 @@ The [source scan](../docs/tests/publication.test.js) checks for Markdown under t
 
 ## Interface checks
 
+- The [start scenarios](../docs/tests/e2e/safety-net.spec.js) check that no dialog covers the desktop recommendation at 390 px, that every start action is visible at 1280 x 800 px with German labels, that a restored text counts as transcribed and that a missing key is named before the click.
 - [Translation fallback](../docs/tests/i18n.test.js) uses a key found only in English and another missing in both dictionaries. The [document language test](../docs/tests/i18n-dom.test.js) loads the actual dictionaries.
 - [Separator adjustment](../docs/tests/validation-resize.test.js) checks the accessible value before and after keyboard input with a hidden middle section. The [browser checks](../docs/tests/e2e/layout-keyboard.spec.js) exercise layout and keyboard access. Token contrast checks and targeted keyboard scenarios cover only part of accessibility.
 - [Dialog checks](../docs/tests/dialogs-validation-persistence.test.js) exercise optional credentials and retrying an IIIF preview. Use a controlled manifest and simulated endpoint for repeatable tests. Real collections, drag and drop, viewer gestures and other browser engines still require separate checks.

@@ -1,6 +1,7 @@
 import { storage } from '../services/storage.js';
 import { llmService } from '../services/llm.js';
 import { t } from '../services/i18n.js';
+import { appState } from '../state.js';
 import { PROVIDERS, providerForModel, isOcrOnlyModel } from '../services/llm-providers.js';
 import { testCloudConnection, listOllamaModels } from '../services/provider-connection.js';
 import { getById } from '../utils/dom.js';
@@ -383,6 +384,21 @@ export class ModelDialog {
             statusDot.dataset.i18nTitle = key;
             statusDot.title = t(key);
         }
+
+        // Say before the click which actions still lack a key. The buttons stay
+        // enabled because their dialogs lead to the configuration.
+        const noKey = getById('statusNoKey');
+        if (noKey) noKey.hidden = llmService.hasApiKey();
+        for (const [id, title, ready] of /** @type {[string, string, boolean][]} */ ([
+            ['btnTranscribe', 'editor.transcribeTitle', llmService.hasApiKey()],
+            ['btnDescribe', 'editor.describeTitle', Boolean(llmService.providers.gemini?.apiKey)]
+        ])) {
+            const button = getById(id);
+            if (!button) continue;
+            button.dataset.i18nTitle = ready ? title : title + 'NoKey';
+            button.title = t(button.dataset.i18nTitle);
+        }
+        appState.dispatchEvent(new CustomEvent('modelConfigChanged'));
     }
 
     /**
