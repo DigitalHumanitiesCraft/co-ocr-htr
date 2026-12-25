@@ -55,7 +55,7 @@ class BatchProgressPanel {
             `;
             // Bind abort handler once
             const abortBtn = this.panel.querySelector('#batchAbortBtn');
-            if (abortBtn) {
+            if (abortBtn instanceof HTMLButtonElement) {
                 abortBtn.addEventListener('click', () => {
                     appState.requestBatchAbort();
                     abortBtn.disabled = true;
@@ -73,8 +73,8 @@ class BatchProgressPanel {
 
         if (titleEl) titleEl.textContent = title;
         if (counterEl) counterEl.textContent = `${current} / ${total}`;
-        if (fillEl) fillEl.style.width = `${percent}%`;
-        if (abortBtn) {
+        if (fillEl instanceof HTMLElement) fillEl.style.width = `${percent}%`;
+        if (abortBtn instanceof HTMLButtonElement) {
             abortBtn.disabled = isAborted;
             abortBtn.textContent = isAborted ? t('batch.canceling') : t('batch.cancel');
         }

@@ -10,16 +10,16 @@
       "source": "Page 1 of the part 'Lichenes', running foot 'Flora IV.'; the scan carries the overlay 'Download from The BHL http://www.biodiversitylibrary.org/; www.biologiezentrum.at'. Title and year of the work: not documented in the repository",
       "sourceEvidence": "Overlay and page text in the image; file byte-identical to data/ocr-examples/DTS_Flechte/page_001.jpg; added in commit 6705017 (2026-02-04)",
       "rights": "Not documented in the repository",
-      "image": "flechte/page_001.jpg"
+      "image": "ocr-examples/DTS_Flechte/page_001.jpg"
     },
-     {
+    {
       "id": "chorbuch-geras",
       "name": "Gradual from Geras Monastery (2nd half, 15th c.)",
       "description": "Choir book with chants for the Mass and elaborate illumination",
       "language": "Latin",
       "script": "Textura",
       "type": "manuscript",
-      "source": "Not documented in the repository beyond the sample name; the image has no embedded metadata and no counterpart in data/",
+      "source": "Not documented in the repository beyond the sample name; the image has no embedded metadata and no duplicate in the original data directory",
       "sourceEvidence": "Added in commit b43521f (2026-02-10) by an external contributor",
       "rights": "Not documented in the repository",
       "image": "chorbuch-geras/page_001.jpg"
@@ -35,10 +35,10 @@
       "sourceEvidence": "data/README.md; data/docta/Raitbuch 2/doc.xml; files byte-identical to data/docta/Raitbuch 2/; added in commit 8c29be6 (2026-02-04)",
       "rights": "Not documented in the repository",
       "pages": [
-        { "id": "fol_0v-1r", "image": "raitbuch/fol_0v-1r.jpg" },
-        { "id": "fol_1v-2r", "image": "raitbuch/fol_1v-2r.jpg" },
-        { "id": "fol_3v-4r", "image": "raitbuch/fol_3v-4r.jpg" },
-        { "id": "fol_4v-5r", "image": "raitbuch/fol_4v-5r.jpg" }
+        { "id": "fol_0v-1r", "image": "docta/Raitbuch 2/OOEKAM Raitbuch 2, fol. 0v-1r.jpg" },
+        { "id": "fol_1v-2r", "image": "docta/Raitbuch 2/OOEKAM Raitbuch 2, fol. 1v-2r.jpg" },
+        { "id": "fol_3v-4r", "image": "docta/Raitbuch 2/OOEKAM Raitbuch 2, fol. 3v-4r.jpg" },
+        { "id": "fol_4v-5r", "image": "docta/Raitbuch 2/OOEKAM Raitbuch 2, fol. 4v-5r.jpg" }
       ]
     },
     {
@@ -51,7 +51,7 @@
       "source": "Tiroler Landesarchiv, Innsbruck: Oberösterreichische Kammer (OÖKAM), Raitbuch 2, 1462-1464; images from the Transkribus export of the DoCTA project, fol. 1v-2r",
       "sourceEvidence": "data/README.md; data/docta/Raitbuch 2/doc.xml; files byte-identical to data/docta/Raitbuch 2/; added in commit 8c29be6 (2026-02-04)",
       "rights": "Not documented in the repository",
-      "image": "raitbuch/fol_1v-2r.jpg"
+      "image": "docta/Raitbuch 2/OOEKAM Raitbuch 2, fol. 1v-2r.jpg"
     },
     {
       "id": "arabic-historical-magazines",
@@ -75,12 +75,12 @@
       "sourceEvidence": "Metadata element of the PAGE-XML files; files byte-identical to data/ocr-examples/1617-wecker-antidotiarum-001-150_pdf/; added in commits 69623ef and 6ab8758 (2026-01-16)",
       "rights": "Not documented in the repository",
       "pages": [
-        { "id": "p010", "image": "wecker/0010_p010.jpg", "pageXml": "wecker/0010_p010.xml" },
-        { "id": "p011", "image": "wecker/0011_p011.jpg", "pageXml": "wecker/0011_p011.xml" },
-        { "id": "p012", "image": "wecker/0012_p012.jpg", "pageXml": "wecker/0012_p012.xml" },
-        { "id": "p013", "image": "wecker/0013_p013.jpg", "pageXml": "wecker/0013_p013.xml" },
-        { "id": "p014", "image": "wecker/0014_p014.jpg", "pageXml": "wecker/0014_p014.xml" },
-        { "id": "p015", "image": "wecker/0015_p015.jpg", "pageXml": "wecker/0015_p015.xml" }
+        { "id": "p010", "image": "ocr-examples/1617-wecker-antidotiarum-001-150_pdf/0010_p010.jpg", "pageXml": "ocr-examples/1617-wecker-antidotiarum-001-150_pdf/page/0010_p010.xml" },
+        { "id": "p011", "image": "ocr-examples/1617-wecker-antidotiarum-001-150_pdf/0011_p011.jpg", "pageXml": "ocr-examples/1617-wecker-antidotiarum-001-150_pdf/page/0011_p011.xml" },
+        { "id": "p012", "image": "ocr-examples/1617-wecker-antidotiarum-001-150_pdf/0012_p012.jpg", "pageXml": "ocr-examples/1617-wecker-antidotiarum-001-150_pdf/page/0012_p012.xml" },
+        { "id": "p013", "image": "ocr-examples/1617-wecker-antidotiarum-001-150_pdf/0013_p013.jpg", "pageXml": "ocr-examples/1617-wecker-antidotiarum-001-150_pdf/page/0013_p013.xml" },
+        { "id": "p014", "image": "ocr-examples/1617-wecker-antidotiarum-001-150_pdf/0014_p014.jpg", "pageXml": "ocr-examples/1617-wecker-antidotiarum-001-150_pdf/page/0014_p014.xml" },
+        { "id": "p015", "image": "ocr-examples/1617-wecker-antidotiarum-001-150_pdf/0015_p015.jpg", "pageXml": "ocr-examples/1617-wecker-antidotiarum-001-150_pdf/page/0015_p015.xml" }
       ]
     },
     {
@@ -92,8 +92,8 @@
       "source": "Page 15 of the Transkribus document 1164174, kept in the development data as '1617-wecker-antidotiarum-001-150_pdf'; PAGE-XML recognised with PyLaia model 37855 on 2022-09-23, page status FINAL. Holding library and edition: not documented in the repository",
       "sourceEvidence": "Metadata element of the PAGE-XML files; files byte-identical to data/ocr-examples/1617-wecker-antidotiarum-001-150_pdf/; added in commits 69623ef and 6ab8758 (2026-01-16)",
       "rights": "Not documented in the repository",
-      "image": "wecker/0015_p015.jpg",
-      "pageXml": "wecker/0015_p015.xml"
+      "image": "ocr-examples/1617-wecker-antidotiarum-001-150_pdf/0015_p015.jpg",
+      "pageXml": "ocr-examples/1617-wecker-antidotiarum-001-150_pdf/page/0015_p015.xml"
     },
     {
       "id": "hsa-letter-2261",
@@ -104,7 +104,7 @@
       "source": "Development copy data/ocr-examples/o_hsa_letter_2261/image.1.jpg, a typewritten French circular of 1901; the folder name points to letter 2261 of a collection abbreviated HSA. Holding institution: not documented in the repository",
       "sourceEvidence": "File byte-identical to the development copy; added in commit bca6e21 (2026-01-16) as samples/letter, renamed in 6ab8758",
       "rights": "Not documented in the repository",
-      "image": "hsa-letter/image.jpg"
+      "image": "ocr-examples/o_hsa_letter_2261/image.1.jpg"
     }
   ]
 }

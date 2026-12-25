@@ -9,7 +9,6 @@
  * - Session save/restore includes description data
  * - LLM service: describe() method (Gemini-only enforcement)
  * - Export: JSON and Markdown include descriptions
- * - Storage: description prompt persistence
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -22,31 +21,11 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 vi.mock('../js/services/storage.js', () => ({
   storage: {
     loadSettings: vi.fn(() => ({ autoSave: false })),
-    saveSettings: vi.fn(),
-    getActiveProjectId: vi.fn(() => null),
     setActiveProjectId: vi.fn(),
-    clearActiveProjectId: vi.fn(),
-    listProjects: vi.fn(async () => []),
-    createProject: vi.fn(async (project) => project),
     getProject: vi.fn(async () => undefined),
-    updateProject: vi.fn(async (id, updates) => ({ id, ...updates })),
-    deleteProject: vi.fn(async () => {}),
-    renameProject: vi.fn(async () => {}),
     saveSession: vi.fn(async () => {}),
     loadSession: vi.fn(async () => null),
-    clearSession: vi.fn(async () => {}),
-    saveImage: vi.fn(async () => {}),
-    saveImages: vi.fn(async () => {}),
-    loadImage: vi.fn(async () => null),
-    loadAllImages: vi.fn(async () => ({})),
-    deleteImages: vi.fn(async () => {}),
-    saveApiKey: vi.fn(async () => {}),
-    loadApiKey: vi.fn(async () => null),
-    loadAllApiKeys: vi.fn(async () => ({})),
-    deleteApiKey: vi.fn(async () => {}),
-    deleteAllApiKeys: vi.fn(async () => {}),
-    saveDescriptionPrompt: vi.fn(),
-    loadDescriptionPrompt: vi.fn(() => '')
+    loadAllImages: vi.fn(async () => ({}))
   }
 }));
 
@@ -67,23 +46,6 @@ describe('Description Feature', () => {
 
       const module = await import('../js/state.js');
       appState = module.appState;
-
-      // Reset state
-      appState.data.project = { id: null, name: '' };
-      appState.data.document = { id: null, filename: '', mimeType: '', dataUrl: '', width: 0, height: 0 };
-      appState.data.pages = [];
-      appState.data.currentPageIndex = 0;
-      appState.data.pageTranscriptions = {};
-      appState.data.pageDescriptions = {};
-      appState.data.batchDescriptions = [];
-      appState.data.transcription = { id: null, provider: '', model: '', raw: '', segments: [], columns: [], lines: [] };
-      appState.data.description = { id: null, provider: 'gemini', model: '', customPrompt: '', raw: '', timestamp: null };
-      appState.data.regions = [];
-      appState.data.validation = { status: 'idle', rules: [], llmJudge: null };
-      appState.data.corrections = [];
-      appState.data.batchTranscriptions = [];
-      appState.data.batchValidations = [];
-      appState.data.ui = { zoom: 100, selectedLine: null, isLoading: false, loadingMessage: '', activeDialog: null, error: null };
     });
 
     it('should have initial description state structure', () => {
@@ -141,19 +103,15 @@ describe('Description Feature', () => {
     });
 
     it('should emit descriptionComplete event', () => {
-      let eventFired = false;
       let eventDetail = null;
 
       appState.addEventListener('descriptionComplete', (e) => {
-        eventFired = true;
         eventDetail = e.detail;
       });
 
       appState.setDescription({ provider: 'gemini', model: 'gemini-3-pro-preview', raw: 'Test' });
 
-      expect(eventFired).toBe(true);
-      expect(eventDetail.provider).toBe('gemini');
-      expect(eventDetail.model).toBe('gemini-3-pro-preview');
+      expect(eventDetail).toMatchObject({ provider: 'gemini', model: 'gemini-3-pro-preview' });
     });
 
     it('should update meta.updatedAt on setDescription', () => {
@@ -227,8 +185,7 @@ describe('Description Feature', () => {
         { pageId: 'p2', success: false, error: 'fail' }
       ]);
 
-      expect(eventDetail.total).toBe(2);
-      expect(eventDetail.successful).toBe(1);
+      expect(eventDetail).toMatchObject({ total: 2, successful: 1 });
     });
 
     it('should assign IDs and timestamps to batch descriptions', () => {
@@ -360,7 +317,7 @@ describe('Description Feature', () => {
       await appState.saveSessionNow();
 
       expect(storage.saveSession).toHaveBeenCalledTimes(1);
-      const savedData = storage.saveSession.mock.calls[0][1];
+      const savedData = vi.mocked(storage.saveSession).mock.calls[0][1];
       expect(savedData.description).toBeTruthy();
       expect(savedData.description.raw).toBe('A historiated initial...');
       expect(savedData.pageDescriptions).toBeTruthy();
@@ -372,8 +329,8 @@ describe('Description Feature', () => {
 
     it('should restore description from session', async () => {
       const mockProject = { id: 'proj-1', name: 'Test Project' };
-      storage.getProject.mockResolvedValue(mockProject);
-      storage.loadSession.mockResolvedValue({
+      vi.mocked(storage.getProject).mockResolvedValue(mockProject);
+      vi.mocked(storage.loadSession).mockResolvedValue({
         document: { id: 'doc-1', filename: 'test.jpg' },
         description: {
           id: 'desc-restored',
@@ -388,7 +345,7 @@ describe('Description Feature', () => {
         },
         batchDescriptions: [{ pageId: 'page-1', success: true }]
       });
-      storage.loadAllImages.mockResolvedValue({});
+      vi.mocked(storage.loadAllImages).mockResolvedValue({});
 
       const result = await appState.restoreSession('proj-1');
 
@@ -404,9 +361,9 @@ describe('Description Feature', () => {
       appState.data.description = { id: 'old', raw: 'old desc', provider: 'gemini', model: '', customPrompt: '', timestamp: null };
 
       const mockProject = { id: 'proj-2', name: 'Empty' };
-      storage.getProject.mockResolvedValue(mockProject);
-      storage.loadSession.mockResolvedValue(null);
-      storage.loadAllImages.mockResolvedValue({});
+      vi.mocked(storage.getProject).mockResolvedValue(mockProject);
+      vi.mocked(storage.loadSession).mockResolvedValue(null);
+      vi.mocked(storage.loadAllImages).mockResolvedValue({});
 
       await appState.restoreSession('proj-2');
 
@@ -448,16 +405,18 @@ describe('Description Feature', () => {
         .rejects.toThrow(/Gemini API key required|geminiKeyRequired/);
     });
 
-    it('should restore original provider after describe call', async () => {
+    it('keeps the active provider during successful and failed description calls', async () => {
       service.setProvider('anthropic');
-      service.setApiKey('anthropic', 'sk-ant-test');
+      service.setApiKey('gemini', 'test-key');
+      const call = vi.spyOn(service, '_callGemini')
+        .mockResolvedValueOnce('A decorated initial')
+        .mockRejectedValueOnce(Object.assign(new Error('Unauthorized'), { status: 401 }));
 
-      try {
-        await service.describe('base64img');
-      } catch {
-        // Expected to fail (no gemini key), but provider should be restored
-      }
-
+      const description = service.describe('base64img');
+      expect(service.activeProvider).toBe('anthropic');
+      await expect(description).resolves.toMatchObject({ provider: 'gemini', raw: 'A decorated initial' });
+      await expect(service.describe('base64img')).rejects.toMatchObject({ type: 'auth' });
+      expect(call).toHaveBeenCalledTimes(2);
       expect(service.activeProvider).toBe('anthropic');
     });
 
@@ -471,7 +430,8 @@ describe('Description Feature', () => {
         return 'description result';
       });
 
-      await service.describe('base64img', { customPrompt: 'Focus on borders' });
+      const result = await service.describe('base64img', { customPrompt: 'Focus on borders' });
+      expect(result.customPrompt).toBe('Focus on borders');
       expect(capturedPrompt).toBe('Focus on borders');
     });
 
@@ -484,36 +444,12 @@ describe('Description Feature', () => {
         return 'description result';
       });
 
-      await service.describe('base64img');
-      expect(capturedPrompt).toContain('illuminated initials');
-      expect(capturedPrompt).toContain('medieval manuscript');
-    });
-
-    it('should return result with provider=gemini', async () => {
-      service.setApiKey('gemini', 'test-key');
-      service._callGemini = vi.fn(async () => 'A historiated initial showing...');
-
-      const result = await service.describe('base64img');
-
-      expect(result.provider).toBe('gemini');
-      expect(result.raw).toBe('A historiated initial showing...');
-      expect(result.model).toBeTruthy();
-    });
-
-    it('should include customPrompt in result', async () => {
-      service.setApiKey('gemini', 'test-key');
-      service._callGemini = vi.fn(async () => 'result');
-
-      const result = await service.describe('base64img', { customPrompt: 'Identify saints' });
-      expect(result.customPrompt).toBe('Identify saints');
-    });
-
-    it('should return empty customPrompt when none provided', async () => {
-      service.setApiKey('gemini', 'test-key');
-      service._callGemini = vi.fn(async () => 'result');
-
       const result = await service.describe('base64img');
       expect(result.customPrompt).toBe('');
+      expect(result.model).toBeTruthy();
+      expect(capturedPrompt).toContain('illuminated initials');
+      expect(capturedPrompt).toContain('medieval manuscript');
+      expect(capturedPrompt).toContain('Iconography');
     });
   });
 
@@ -601,44 +537,6 @@ describe('Description Feature', () => {
 
       const md = exportService.exportMarkdown(state, false);
       expect(md).not.toContain('## Image Description');
-    });
-  });
-
-  // ============================================
-  // Storage: description prompt persistence
-  // ============================================
-
-  describe('Storage prompt persistence', () => {
-    it('should save description prompt', () => {
-      storage.saveDescriptionPrompt('Custom analysis prompt');
-      expect(storage.saveDescriptionPrompt).toHaveBeenCalledWith('Custom analysis prompt');
-    });
-
-    it('should load description prompt', () => {
-      storage.loadDescriptionPrompt.mockReturnValue('Saved prompt text');
-      const prompt = storage.loadDescriptionPrompt();
-      expect(prompt).toBe('Saved prompt text');
-    });
-
-    it('should return empty string when no prompt saved', () => {
-      storage.loadDescriptionPrompt.mockReturnValue('');
-      const prompt = storage.loadDescriptionPrompt();
-      expect(prompt).toBe('');
-    });
-  });
-
-  // ============================================
-  // DESCRIPTION_PROMPT_BASE export
-  // ============================================
-
-  describe('Default description prompt', () => {
-    it('should export DESCRIPTION_PROMPT_BASE', async () => {
-      vi.resetModules();
-      const { DESCRIPTION_PROMPT_BASE } = await import('../js/services/llm.js');
-      expect(DESCRIPTION_PROMPT_BASE).toBeTruthy();
-      expect(DESCRIPTION_PROMPT_BASE).toContain('illuminated initials');
-      expect(DESCRIPTION_PROMPT_BASE).toContain('medieval manuscript');
-      expect(DESCRIPTION_PROMPT_BASE).toContain('Iconography');
     });
   });
 });

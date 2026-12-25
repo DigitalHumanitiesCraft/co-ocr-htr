@@ -11,16 +11,19 @@
     "lint:fix": "eslint . --fix",
     "serve": "node scripts/serve.js",
     "test:e2e": "playwright test",
-    "test:e2e:headed": "playwright test --headed"
+    "test:e2e:headed": "playwright test --headed",
+    "typecheck": "tsc -p jsconfig.json"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.58.2",
     "@types/node": "^22.20.8",
+    "@types/openseadragon": "4.1.0",
     "eslint": "^10.0.0",
     "fake-indexeddb": "^6.2.5",
     "globals": "^17.3.0",
     "jsdom": "^27.4.0",
+    "typescript": "5.9.3",
     "vitest": "^2.0.0"
   },
   "keywords": [

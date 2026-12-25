@@ -68,7 +68,12 @@ function setupDom() {
       <option value="mistral-ocr-latest" selected>Mistral OCR</option>
     </select>
     <input id="llmModelCustom" type="text" />
-    <input id="llmApiKey" type="password" value="" />
+    <div class="input-with-toggle">
+      <input id="llmApiKey" type="password" value="" />
+      <button class="toggle-visibility" data-toggle-password>
+        <svg class="icon-show"></svg><svg class="icon-hide" hidden></svg>
+      </button>
+    </div>
     <input id="ollamaEndpoint" type="text" value="http://localhost:11434" />
     <input id="apiKeyPersist" type="checkbox" />
     <input id="securityAcknowledge" type="checkbox" />
@@ -127,6 +132,51 @@ describe('Dialog validation key persistence regressions', () => {
     input.value = value;
     input.dispatchEvent(new Event('change'));
   }
+
+  it('reveals only the requested key and conceals the next provider on switch', () => {
+    const key = document.getElementById('llmApiKey');
+    const toggle = document.querySelector('[data-toggle-password]');
+    dialogManager.bindEvents();
+    toggle.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(key.getAttribute('type')).toBe('text');
+    expect(toggle.querySelector('.icon-show').hasAttribute('hidden')).toBe(true);
+    expect(toggle.querySelector('.icon-hide').hasAttribute('hidden')).toBe(false);
+    expect(document.getElementById('validationApiKey').getAttribute('type')).toBe('password');
+    change('llmModel', 'gemini-3-flash-preview');
+    expect(key.getAttribute('type')).toBe('password');
+    expect(toggle.querySelector('.icon-show').hasAttribute('hidden')).toBe(false);
+  });
+
+  it('exposes IIIF errors and permits an immediate retry with a valid preview', async () => {
+    document.body.insertAdjacentHTML('beforeend', `
+      <input id="iiifManifestUrl" value="https://example.org/manifest.json">
+      <div id="iiifLoading" hidden></div>
+      <div id="iiifError" hidden><span id="iiifErrorMessage"></span></div>
+      <div id="iiifPreview" hidden><span id="iiifTitle"></span></div>
+      <button id="iiifLoadManifest"></button>
+    `);
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({
+        '@context': 'http://iiif.io/api/presentation/3/context.json',
+        label: { en: ['Seed ledger'] }, items: [{}]
+      })));
+    try {
+      const first = dialogManager.previewIIIFManifest();
+      expect(document.getElementById('iiifLoading').hidden).toBe(false);
+      await first;
+      expect(document.getElementById('iiifError').hidden).toBe(false);
+      expect(document.getElementById('iiifErrorMessage').textContent).toContain('404');
+      expect(field('iiifLoadManifest').disabled).toBe(false);
+      await dialogManager.previewIIIFManifest();
+      expect(document.getElementById('iiifError').hidden).toBe(true);
+      expect(document.getElementById('iiifLoading').hidden).toBe(true);
+      expect(document.getElementById('iiifPreview').hidden).toBe(false);
+      expect(document.getElementById('iiifTitle').textContent).toBe('Seed ledger');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   it('never sends a key to another provider when switching transcription or validation', async () => {
     llmService.providers.gemini.apiKey = 'stored-key';

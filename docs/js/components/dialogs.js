@@ -51,7 +51,6 @@ class DialogManager {
         this.dialogs = {};
         this.currentProvider = 'gemini';
         this.persistedKeys = new Set();
-        this.iiifManifestData = null;
     }
 
     /**
@@ -86,8 +85,8 @@ class DialogManager {
     bindEvents() {
         // Generic close buttons
         selectAll('[data-close-dialog]').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                const dialog = e.target.closest('dialog');
+            btn.addEventListener('click', () => {
+                const dialog = btn.closest('dialog');
                 if (dialog) this.closeDialog(dialog);
             });
         });
@@ -134,26 +133,6 @@ class DialogManager {
 
         // Header button bindings
         this.bindHeaderButtons();
-
-        // Password visibility toggles
-        selectAll('[data-toggle-password]').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                const wrapper = e.target.closest('.input-with-toggle');
-                const input = select('input', wrapper);
-                const showIcon = select('.icon-show', wrapper);
-                const hideIcon = select('.icon-hide', wrapper);
-
-                if (input.type === 'password') {
-                    input.type = 'text';
-                    showIcon.hidden = true;
-                    hideIcon.hidden = false;
-                } else {
-                    input.type = 'password';
-                    showIcon.hidden = false;
-                    hideIcon.hidden = true;
-                }
-            });
-        });
     }
 
     /**
@@ -174,7 +153,7 @@ class DialogManager {
         }
 
         // Export button
-        const exportBtn = getById('btnExport');
+        const exportBtn = getById('btnExport', HTMLButtonElement);
         if (exportBtn) {
             exportBtn.addEventListener('click', () => this.openDialog('export'));
         }
@@ -192,7 +171,7 @@ class DialogManager {
         }
 
         // IIIF button
-        const iiifBtn = getById('btnIIIF');
+        const iiifBtn = getById('btnIIIF', HTMLButtonElement);
         if (iiifBtn) {
             iiifBtn.addEventListener('click', () => this.openDialog('iiif'));
         }
@@ -205,14 +184,14 @@ class DialogManager {
         const dialog = this.dialogs.apiKey;
         if (!dialog) return;
 
-        const modelSelect = getById('llmModel');
-        const customModelInput = getById('llmModelCustom');
-        const securityCheckbox = getById('securityAcknowledge');
-        const saveBtn = select('#saveApiKeys', dialog);
+        const modelSelect = getById('llmModel', HTMLSelectElement);
+        const customModelInput = getById('llmModelCustom', HTMLInputElement);
+        const securityCheckbox = getById('securityAcknowledge', HTMLInputElement);
+        const saveBtn = getById('saveApiKeys', HTMLButtonElement);
         const validationSection = getById('validationProviderSection');
-        const validationModelSelect = getById('validationModel');
+        const validationModelSelect = getById('validationModel', HTMLSelectElement);
         const validationApiKeyWrapper = getById('validationApiKeyWrapper');
-        const validationApiKeyInput = getById('validationApiKey');
+        const validationApiKeyInput = getById('validationApiKey', HTMLInputElement);
 
         const updateSaveButton = () => {
             if (!securityCheckbox || !saveBtn) return;
@@ -232,7 +211,7 @@ class DialogManager {
             const isOcrOnly = this._isModelOcrOnly(effectiveModel);
 
             // Update hidden provider field
-            const providerInput = getById('llmProvider');
+            const providerInput = getById('llmProvider', HTMLInputElement);
             if (providerInput) providerInput.value = provider;
 
             // Show/hide custom model input
@@ -295,7 +274,7 @@ class DialogManager {
 
             // Show/hide validation API key wrapper (hidden for Ollama or empty selection)
             const keyHidden = !validationModelValue || validationProvider === 'ollama';
-            const persistLabel = getById('validationApiKeyPersist')?.closest('label');
+            const persistLabel = getById('validationApiKeyPersist', HTMLInputElement)?.closest('label');
             if (persistLabel) persistLabel.hidden = keyHidden;
             if (validationApiKeyWrapper) {
                 validationApiKeyWrapper.hidden = keyHidden;
@@ -305,7 +284,7 @@ class DialogManager {
                     validationApiKeyInput.placeholder = API_KEY_PLACEHOLDERS[validationProvider] || 'API Key';
                 }
 
-                const validationApiKeyLink = getById('validationApiKeyLink');
+                const validationApiKeyLink = getById('validationApiKeyLink', HTMLAnchorElement);
                 if (validationApiKeyLink && API_KEY_URLS[validationProvider]) {
                     validationApiKeyLink.href = API_KEY_URLS[validationProvider];
                     const providerNames = {
@@ -341,37 +320,23 @@ class DialogManager {
         }
 
         // Test connection button
-        const testBtn = getById('testApiConnection');
+        const testBtn = getById('testApiConnection', HTMLButtonElement);
         if (testBtn) {
             testBtn.addEventListener('click', () => this.testConnection());
         }
 
         // Ollama refresh models
-        const refreshBtn = getById('ollamaRefreshModels');
+        const refreshBtn = getById('ollamaRefreshModels', HTMLButtonElement);
         if (refreshBtn) {
             refreshBtn.addEventListener('click', () => this.refreshOllamaModels());
         }
 
-        // Password visibility toggle
-        const toggleBtn = select('.toggle-visibility', dialog);
-        if (toggleBtn) {
-            toggleBtn.addEventListener('click', (e) => {
-                const wrapper = e.target.closest('.input-with-toggle');
-                const input = select('input', wrapper);
-                const showIcon = select('.icon-show', wrapper);
-                const hideIcon = select('.icon-hide', wrapper);
-
-                if (input.type === 'password') {
-                    input.type = 'text';
-                    if (showIcon) showIcon.hidden = true;
-                    if (hideIcon) hideIcon.hidden = false;
-                } else {
-                    input.type = 'password';
-                    if (showIcon) showIcon.hidden = false;
-                    if (hideIcon) hideIcon.hidden = true;
-                }
+        dialog.querySelectorAll('[data-toggle-password]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const input = btn.closest('.input-with-toggle')?.querySelector('input');
+                if (input) this.setKeyVisibility(input, input.type === 'password');
             });
-        }
+        });
 
         // Initial UI update
         updateUIForModel();
@@ -394,7 +359,7 @@ class DialogManager {
 
         // For custom models, detect provider from the custom input field
         if (modelValue === 'custom') {
-            const customInput = getById('llmModelCustom');
+            const customInput = getById('llmModelCustom', HTMLInputElement);
             const customName = customInput?.value?.trim().toLowerCase() || '';
             if (customName.includes('gpt') || customName.includes('openai') || customName.startsWith('o1') || customName.startsWith('o3') || customName.startsWith('o4')) return 'openai';
             if (customName.includes('claude') || customName.includes('anthropic')) return 'anthropic';
@@ -430,9 +395,8 @@ class DialogManager {
     _getProviderFromValidationModel(validationModel) {
         if (!validationModel) return null;
 
-        const dataProvider = document.querySelector(
-            `#validationModel option[value="${validationModel}"]`
-        )?.dataset?.provider;
+        const options = getById('validationModel', HTMLSelectElement)?.options;
+        const dataProvider = Array.from(options || []).find(opt => opt.value === validationModel)?.dataset.provider;
 
         if (dataProvider) return dataProvider;
 
@@ -445,11 +409,21 @@ class DialogManager {
         return null;
     }
 
+    setKeyVisibility(input, visible) {
+        input.type = visible ? 'text' : 'password';
+        const wrapper = input.closest('.input-with-toggle');
+        wrapper?.querySelector('.icon-show')?.toggleAttribute('hidden', visible);
+        wrapper?.querySelector('.icon-hide')?.toggleAttribute('hidden', !visible);
+    }
+
     fillKeyField(provider, validation = false) {
-        const input = getById(validation ? 'validationApiKey' : 'llmApiKey');
-        const persist = getById(validation ? 'validationApiKeyPersist' : 'apiKeyPersist');
+        const input = getById(validation ? 'validationApiKey' : 'llmApiKey', HTMLInputElement);
+        const persist = getById(validation ? 'validationApiKeyPersist' : 'apiKeyPersist', HTMLInputElement);
         const key = validation && provider ? llmService.getValidationApiKey(provider) : null;
-        if (input) input.value = key || llmService.providers[provider]?.apiKey || '';
+        if (input) {
+            this.setKeyVisibility(input, false);
+            input.value = key || llmService.providers[provider]?.apiKey || '';
+        }
         if (persist) persist.checked = this.persistedKeys.has(validation ? provider + '_validation' : provider);
     }
 
@@ -457,8 +431,8 @@ class DialogManager {
      * Update API key hint based on provider
      */
     updateApiKeyHint(provider) {
-        const apiKeyInput = getById('llmApiKey');
-        const apiKeyLink = getById('apiKeyLink');
+        const apiKeyInput = getById('llmApiKey', HTMLInputElement);
+        const apiKeyLink = getById('apiKeyLink', HTMLAnchorElement);
         const _apiKeyHint = getById('apiKeyHint');
 
         if (apiKeyInput) {
@@ -606,8 +580,8 @@ class DialogManager {
         // Example links
         selectAll('[data-iiif-example]', dialog).forEach(btn => {
             btn.addEventListener('click', () => {
-                const url = btn.dataset.iiifExample;
-                const input = getById('iiifManifestUrl');
+                const url = btn.getAttribute('data-iiif-example');
+                const input = getById('iiifManifestUrl', HTMLInputElement);
                 if (input) {
                     input.value = url;
                     this.resetIIIFPreview();
@@ -616,20 +590,21 @@ class DialogManager {
         });
 
         // Preview button
-        const previewBtn = getById('iiifLoadPreview');
+        const previewBtn = getById('iiifLoadPreview', HTMLButtonElement);
         if (previewBtn) {
             previewBtn.addEventListener('click', () => this.previewIIIFManifest());
         }
 
         // Load button - directly loads without requiring preview
-        const loadBtn = getById('iiifLoadManifest');
+        const loadBtn = getById('iiifLoadManifest', HTMLButtonElement);
         if (loadBtn) {
             loadBtn.addEventListener('click', () => this.loadIIIFDirectly());
         }
 
         // Enter key in input - directly load
-        const urlInput = getById('iiifManifestUrl');
+        const urlInput = getById('iiifManifestUrl', HTMLInputElement);
         if (urlInput) {
+            urlInput.addEventListener('input', () => this.resetIIIFPreview());
             urlInput.addEventListener('keydown', (e) => {
                 if (e.key === 'Enter') {
                     e.preventDefault();
@@ -643,7 +618,7 @@ class DialogManager {
      * Load IIIF manifest directly (skip preview)
      */
     async loadIIIFDirectly() {
-        const urlInput = document.getElementById('iiifManifestUrl');
+        const urlInput = getById('iiifManifestUrl', HTMLInputElement);
         const url = urlInput?.value?.trim();
 
         if (!url) {
@@ -677,7 +652,7 @@ class DialogManager {
      * Preview IIIF manifest (fetch and display info without loading)
      */
     async previewIIIFManifest() {
-        const urlInput = document.getElementById('iiifManifestUrl');
+        const urlInput = getById('iiifManifestUrl', HTMLInputElement);
         const url = urlInput?.value?.trim();
 
         if (!url) {
@@ -719,100 +694,34 @@ class DialogManager {
                 ? manifest.items
                 : manifest.sequences?.[0]?.canvases;
 
-            if (!canvases || canvases.length === 0) {
+            if (!Array.isArray(canvases) || canvases.length === 0) {
                 throw new Error('No canvases found in manifest');
             }
 
-            // Extract title
-            const title = iiifLabel(manifest.label, 'Untitled');
-
-            // Store manifest data for loading
-            this.iiifManifestData = {
-                url,
-                manifest,
-                version,
-                title: typeof title === 'object' ? JSON.stringify(title) : title,
-                pageCount: canvases.length
-            };
-
-            // Display preview
-            this.displayIIIFPreview();
-
-            // Enable load button
-            const loadBtn = document.getElementById('iiifLoadManifest');
-            if (loadBtn) loadBtn.disabled = false;
-
-        } catch (error) {
-            console.error('[IIIF] Preview failed:', error);
-            this.showIIIFError(error.message);
-        } finally {
-            this.setIIIFLoadingState(false);
-        }
-    }
-
-    /**
-     * Display IIIF preview information
-     */
-    displayIIIFPreview() {
-        if (!this.iiifManifestData) return;
-
-        const previewEl = document.getElementById('iiifPreview');
-        const versionEl = document.getElementById('iiifVersion');
-        const titleEl = document.getElementById('iiifTitle');
-        const infoEl = document.getElementById('iiifInfo');
-        const pagesEl = document.getElementById('iiifPages');
-
-        if (previewEl) previewEl.style.display = 'block';
-        if (versionEl) versionEl.textContent = `v${this.iiifManifestData.version}`;
-        if (titleEl) titleEl.textContent = this.iiifManifestData.title;
-        if (infoEl) infoEl.textContent = t('dynamic.iiifPageCount', { count: this.iiifManifestData.pageCount });
-
-        // Show first few page labels if available
-        if (pagesEl && this.iiifManifestData.manifest) {
-            const canvases = this.iiifManifestData.version === 3
-                ? this.iiifManifestData.manifest.items
-                : this.iiifManifestData.manifest.sequences?.[0]?.canvases;
-
-            if (canvases && canvases.length > 0) {
-                const labels = canvases.slice(0, 5).map((c, i) => {
-                    const label = this.iiifManifestData.version === 3
-                        ? (c.label?.en?.[0] || c.label?.de?.[0] || `Page ${i + 1}`)
-                        : (c.label || `Page ${i + 1}`);
-                    return typeof label === 'object' ? `Page ${i + 1}` : label;
-                });
-                const suffix = canvases.length > 5 ? ', ...' : '';
-                pagesEl.textContent = labels.join(', ') + suffix;
+            if (urlInput.value.trim() === url) {
+                this.displayIIIFPreview(version, iiifLabel(manifest.label, 'Untitled'), canvases);
             }
+        } catch (error) {
+            if (urlInput.value.trim() === url) this.showIIIFError(error.message);
+        } finally {
+            this.setIIIFLoadingState(false);
         }
     }
 
-    /**
-     * Load IIIF manifest from dialog
-     */
-    async loadIIIFFromDialog() {
-        if (!this.iiifManifestData) {
-            this.showToast(t('toast.previewFirst'), 'warning');
-            return;
-        }
+    displayIIIFPreview(version, title, canvases) {
+        const previewEl = getById('iiifPreview');
+        const versionEl = getById('iiifVersion');
+        const titleEl = getById('iiifTitle');
+        const infoEl = getById('iiifInfo');
+        const pagesEl = getById('iiifPages');
 
-        try {
-            this.setIIIFLoadingState(true);
-
-            // Use the viewer's loadIIIFManifest function
-            await loadIIIFManifest(this.iiifManifestData.url);
-
-            this.showToast(t('toast.loadedIIIF', { count: this.iiifManifestData.pageCount }), 'success');
-            this.closeDialog('iiif');
-
-            // Reset state
-            this.iiifManifestData = null;
-            this.resetIIIFPreview();
-
-        } catch (error) {
-            console.error('[IIIF] Load failed:', error);
-            this.showToast(t('toast.iiifLoadFailed', { message: error.message }), 'error');
-        } finally {
-            this.setIIIFLoadingState(false);
+        if (previewEl) previewEl.hidden = false;
+        if (versionEl) versionEl.textContent = `v${version}`;
+        if (titleEl) titleEl.textContent = title;
+        if (infoEl) infoEl.textContent = t('dynamic.iiifPageCount', { count: canvases.length });
+        if (pagesEl) {
+            const labels = canvases.slice(0, 5).map((canvas, i) => iiifLabel(canvas?.label, `Page ${i + 1}`));
+            pagesEl.textContent = labels.join(', ') + (canvases.length > 5 ? ', ...' : '');
         }
     }
 
@@ -821,12 +730,12 @@ class DialogManager {
      */
     setIIIFLoadingState(loading) {
         const loadingEl = document.getElementById('iiifLoading');
-        const previewBtn = document.getElementById('iiifLoadPreview');
-        const loadBtn = document.getElementById('iiifLoadManifest');
+        const previewBtn = getById('iiifLoadPreview', HTMLButtonElement);
+        const loadBtn = getById('iiifLoadManifest', HTMLButtonElement);
 
-        if (loadingEl) loadingEl.style.display = loading ? 'flex' : 'none';
+        if (loadingEl) loadingEl.hidden = !loading;
         if (previewBtn) previewBtn.disabled = loading;
-        if (loadBtn && loading) loadBtn.disabled = true;
+        if (loadBtn) loadBtn.disabled = loading;
     }
 
     /**
@@ -836,7 +745,7 @@ class DialogManager {
         const errorEl = document.getElementById('iiifError');
         const errorMsg = document.getElementById('iiifErrorMessage');
 
-        if (errorEl) errorEl.style.display = 'flex';
+        if (errorEl) errorEl.hidden = false;
         if (errorMsg) errorMsg.textContent = message;
     }
 
@@ -847,10 +756,8 @@ class DialogManager {
         const previewEl = document.getElementById('iiifPreview');
         const errorEl = document.getElementById('iiifError');
 
-        if (previewEl) previewEl.style.display = 'none';
-        if (errorEl) errorEl.style.display = 'none';
-
-        this.iiifManifestData = null;
+        if (previewEl) previewEl.hidden = true;
+        if (errorEl) errorEl.hidden = true;
     }
 
     /**
@@ -886,10 +793,9 @@ class DialogManager {
 
                 if (confirmed) {
                     try {
-                        await storage.deleteProject(projectId);
-                        storage.clearActiveProjectId();
+                        await appState.deleteProject(projectId);
+                        this.closeDialog('settings');
                         this.showToast(t('toast.projectDeleted'), 'success');
-                        setTimeout(() => location.reload(), 500);
                     } catch (err) {
                         console.error('[Settings] Delete project failed:', err);
                         this.showToast(t('toast.deletionError'), 'error');
@@ -1004,11 +910,11 @@ class DialogManager {
         const settings = storage.loadSettings() || {};
 
         // Editor settings
-        const autoSave = document.getElementById('settingAutoSave');
+        const autoSave = getById('settingAutoSave', HTMLInputElement);
         if (autoSave) autoSave.checked = settings.autoSave !== false;
 
         // Display settings
-        const showWorkflow = document.getElementById('settingShowWorkflow');
+        const showWorkflow = getById('settingShowWorkflow', HTMLInputElement);
         if (showWorkflow) showWorkflow.checked = settings.showWorkflow !== false;
 
         // Apply workflow stepper visibility
@@ -1022,10 +928,10 @@ class DialogManager {
         const settings = storage.loadSettings() || {};
 
         // Editor settings
-        settings.autoSave = document.getElementById('settingAutoSave')?.checked ?? true;
+        settings.autoSave = getById('settingAutoSave', HTMLInputElement)?.checked ?? true;
 
         // Display settings
-        settings.showWorkflow = document.getElementById('settingShowWorkflow')?.checked ?? true;
+        settings.showWorkflow = getById('settingShowWorkflow', HTMLInputElement)?.checked ?? true;
 
         storage.saveSettings(settings);
 
@@ -1093,8 +999,8 @@ class DialogManager {
         const settings = storage.loadSettings() || {};
         const savedModel = settings.activeModel || 'gemini-3-flash-preview';
 
-        const modelSelect = getById('llmModel');
-        const customModelInput = getById('llmModelCustom');
+        const modelSelect = getById('llmModel', HTMLSelectElement);
+        const customModelInput = getById('llmModelCustom', HTMLInputElement);
 
         if (modelSelect) {
             const options = Array.from(modelSelect.options);
@@ -1146,13 +1052,13 @@ class DialogManager {
         const settings = storage.loadSettings() || {};
 
         // Load Ollama endpoint
-        const endpointInput = getById('ollamaEndpoint');
+        const endpointInput = getById('ollamaEndpoint', HTMLInputElement);
         if (endpointInput) {
             endpointInput.value = settings.ollamaEndpoint || DEFAULT_OLLAMA_ENDPOINT;
         }
 
         // Load Azure endpoint
-        const azureEndpointInput = getById('azureEndpoint');
+        const azureEndpointInput = getById('azureEndpoint', HTMLInputElement);
         if (azureEndpointInput && settings.azureEndpoint) {
             azureEndpointInput.value = settings.azureEndpoint;
             llmService.setEndpoint('azure-mistral', settings.azureEndpoint);
@@ -1178,7 +1084,7 @@ class DialogManager {
     }
 
     restoreValidationSelection(settings) {
-        const select = getById('validationModel');
+        const select = getById('validationModel', HTMLSelectElement);
         if (!select) return;
         // Older versions automatically selected a cloud provider when a key
         // existed. Only restore deliberate choices and legacy local models.
@@ -1205,17 +1111,17 @@ class DialogManager {
         const settings = storage.loadSettings() || {};
 
         // Get transcription config
-        const modelSelect = getById('llmModel');
-        const customModelInput = getById('llmModelCustom');
-        const apiKeyInput = getById('llmApiKey');
-        const endpointInput = getById('ollamaEndpoint');
-        const persistCheckbox = getById('apiKeyPersist');
+        const modelSelect = getById('llmModel', HTMLSelectElement);
+        const customModelInput = getById('llmModelCustom', HTMLInputElement);
+        const apiKeyInput = getById('llmApiKey', HTMLInputElement);
+        const endpointInput = getById('ollamaEndpoint', HTMLInputElement);
+        const persistCheckbox = getById('apiKeyPersist', HTMLInputElement);
 
         // Get validation config
         const validationSection = getById('validationProviderSection');
-        const validationModelSelect = getById('validationModel');
-        const validationApiKeyInput = getById('validationApiKey');
-        const validationPersistCheckbox = getById('validationApiKeyPersist');
+        const validationModelSelect = getById('validationModel', HTMLSelectElement);
+        const validationApiKeyInput = getById('validationApiKey', HTMLInputElement);
+        const validationPersistCheckbox = getById('validationApiKeyPersist', HTMLInputElement);
 
         // Get model (custom or from select)
         let model = modelSelect?.value;
@@ -1272,7 +1178,7 @@ class DialogManager {
         }
 
         // Save Azure endpoint
-        const azureEndpointInput = getById('azureEndpoint');
+        const azureEndpointInput = getById('azureEndpoint', HTMLInputElement);
         if (provider === 'azure-mistral' && azureEndpointInput?.value) {
             settings.azureEndpoint = azureEndpointInput.value;
             llmService.setEndpoint('azure-mistral', azureEndpointInput.value);
@@ -1528,7 +1434,7 @@ class DialogManager {
      * Test API connection for current provider
      */
     async testConnection() {
-        const testBtn = document.getElementById('testApiConnection');
+        const testBtn = getById('testApiConnection', HTMLButtonElement);
         if (!testBtn) return;
 
         const originalText = testBtn.textContent;
@@ -1536,10 +1442,10 @@ class DialogManager {
         testBtn.disabled = true;
 
         try {
-            const provider = getById('llmProvider')?.value || this.currentProvider;
+            const provider = getById('llmProvider', HTMLInputElement)?.value || this.currentProvider;
 
             if (provider === 'ollama') {
-                const endpoint = getById('ollamaEndpoint')?.value;
+                const endpoint = getById('ollamaEndpoint', HTMLInputElement)?.value;
                 if (!endpoint) throw new Error(t('toast.serverUrlRequired'));
 
                 const response = await fetch(`${endpoint}/api/tags`, {
@@ -1556,7 +1462,7 @@ class DialogManager {
                 // Auto-populate model dropdown with available models
                 this.populateOllamaModels(models);
             } else {
-                const keyInput = getById('llmApiKey');
+                const keyInput = getById('llmApiKey', HTMLInputElement);
                 if (!keyInput?.value) throw new Error(t('toast.apiKeyRequiredShort'));
 
                 const apiKey = keyInput.value.trim();
@@ -1574,7 +1480,7 @@ class DialogManager {
      * Populate model dropdown with Ollama models
      */
     populateOllamaModels(models) {
-        const modelSelect = getById('llmModel');
+        const modelSelect = getById('llmModel', HTMLSelectElement);
         if (!modelSelect) return;
 
         // Keep the current selection and cloud choices, even if the server
@@ -1596,8 +1502,8 @@ class DialogManager {
      * Refresh available Ollama models
      */
     async refreshOllamaModels() {
-        const endpoint = getById('ollamaEndpoint')?.value;
-        const refreshBtn = getById('ollamaRefreshModels');
+        const endpoint = getById('ollamaEndpoint', HTMLInputElement)?.value;
+        const refreshBtn = getById('ollamaRefreshModels', HTMLButtonElement);
 
         if (!endpoint || !refreshBtn) return;
 
@@ -1633,13 +1539,13 @@ class DialogManager {
      * Handle export action
      */
     async handleExport() {
-        const format = document.querySelector('input[name="exportFormat"]:checked')?.value || 'txt';
-        const includeValidation = document.getElementById('exportIncludeValidation')?.checked ?? true;
-        const includeMetadata = document.getElementById('exportIncludeMetadata')?.checked ?? false;
+        const format = document.querySelector('input[name="exportFormat"]:checked')?.getAttribute('value') || 'txt';
+        const includeValidation = getById('exportIncludeValidation', HTMLInputElement)?.checked ?? true;
+        const includeMetadata = getById('exportIncludeMetadata', HTMLInputElement)?.checked ?? false;
 
         // Check export scope
         const scopeBtn = document.querySelector('.export-scope-btns .btn.active');
-        const scope = scopeBtn?.dataset.scope || 'current';
+        const scope = scopeBtn?.getAttribute('data-scope') || 'current';
 
         if (scope === 'all' && appState.isMultiPage()) {
             // ZIP export for all pages
@@ -1788,6 +1694,7 @@ class DialogManager {
 
             // Handle button clicks
             dialog.addEventListener('click', (e) => {
+                if (!(e.target instanceof HTMLButtonElement)) return;
                 const action = e.target.dataset.action;
                 if (action === 'confirm') {
                     dialog.close();
@@ -1879,7 +1786,9 @@ class DialogManager {
             const input = dialog.querySelector('.prompt-input');
             const confirmBtn = dialog.querySelector('[data-action="confirm"]');
 
-            // Validierung
+            if (!(input instanceof HTMLInputElement) || !(confirmBtn instanceof HTMLButtonElement)) {
+                throw new Error('Missing prompt controls');
+            }
             const validate = () => {
                 const value = input.value.trim();
                 const isValid = options.validate ? options.validate(value) : value.length > 0;
@@ -1902,6 +1811,7 @@ class DialogManager {
             });
 
             dialog.addEventListener('click', (e) => {
+                if (!(e.target instanceof HTMLButtonElement)) return;
                 const action = e.target.dataset.action;
                 if (action === 'confirm' && validate()) {
                     dialog.close();

@@ -51,7 +51,7 @@ export function initTooltips() {
 
     tooltips.forEach(tooltip => {
         const content = tooltip.querySelector('.info-tooltip-content');
-        if (!content) return;
+        if (!(tooltip instanceof HTMLElement) || !(content instanceof HTMLElement)) return;
 
         // Position on hover (mouseenter)
         tooltip.addEventListener('mouseenter', () => {

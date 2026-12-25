@@ -29,12 +29,12 @@ const xml = (image) => `<?xml version="1.0" encoding="UTF-8"?>
   </Page>
 </PcGts>`;
 
-const toastTypes = () => dialogManager.showToast.mock.calls.map(([, type]) => type);
+const toastTypes = () => vi.mocked(dialogManager.showToast).mock.calls.map(([, type]) => type);
 
 describe('importPageXML', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    appState.setDocument({ name: 'brief.jpg', type: 'image/jpeg' }, '');
+    appState.setDocument(new File([], 'brief.jpg', { type: 'image/jpeg' }), '');
   });
 
   it('should report a malformed file once, as an error, without a success message', () => {

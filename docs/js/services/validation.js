@@ -184,6 +184,18 @@ function validateCharCount(text, _segments) {
 // Validation Engine
 // ============================================
 
+function reviewFailure(error, signal = null) {
+    const cancelled = signal?.aborted || error.name === 'AbortError' || error.type === 'cancelled';
+    const message = cancelled ? tr('toast.operationCancelled', 'Cancelled') : error.message;
+    return {
+        confidence: null,
+        reasoning: message,
+        issues: [],
+        error: message,
+        errorType: cancelled ? 'cancelled' : error.type || 'unknown'
+    };
+}
+
 class ValidationEngine {
     constructor() {
         this.rules = VALIDATION_RULES;
@@ -321,27 +333,21 @@ class ValidationEngine {
      */
     async validateWithLLM(text, customPrompt = '', streamOptions = {}) {
         try {
+            streamOptions.signal?.throwIfAborted();
             const result = await llmService.validate(text, { customPrompt, ...streamOptions });
-            const validationResult = {
+            streamOptions.signal?.throwIfAborted();
+            if (result.parseError) {
+                return reviewFailure({ type: 'parse', message: tr('dynamic.llmReviewFailed', 'Invalid review response') });
+            }
+            return {
                 confidence: result.confidence,
                 reasoning: result.reasoning,
                 issues: result.issues || [],
                 summary: result.summary || result.reasoning,
                 raw: result.raw
             };
-
-            return validationResult;
         } catch (error) {
-            console.error('LLM validation error:', error);
-            // No verdict: a failed call is not evidence about the text, so it must
-            // not show up as "low confidence" next to real review results.
-            return {
-                confidence: null,
-                reasoning: `Validation failed: ${error.message}`,
-                issues: [],
-                error: error.message,
-                errorType: error.type || 'unknown'
-            };
+            return reviewFailure(error, streamOptions.signal);
         }
     }
 
@@ -353,31 +359,25 @@ class ValidationEngine {
      * @returns {Promise<object>} LLM validation result
      */
     async validateWithPostprocessing(text, options = {}) {
+        if (options.runStage2 === false && options.runStage3 === false) return null;
+        const signal = options.signal || llmService.cancelSignal;
         try {
+            signal?.throwIfAborted();
             const result = await runPostprocessing(text, {
                 contextDescription: options.contextDescription || '',
                 runStage2: options.runStage2 !== false,
                 runStage3: options.runStage3 !== false,
-                signal: options.signal || null
+                signal
             });
-
-            // If orchestrator signals both-stage fallback, use single-call review
-            if (result.fallbackUsed) {
-                console.log('[Validation] Postprocessing failed, falling back to single LLM Review');
-                return await this.validateWithLLM(text, options.customPrompt || '');
-            }
-
-            return {
-                confidence: result.confidence,
-                reasoning: result.reasoning,
-                issues: result.issues || [],
-                summary: result.summary || result.reasoning,
-                pipeline: result.pipeline
-            };
+            signal?.throwIfAborted();
+            if (!result.fallbackUsed) return result;
         } catch (error) {
+            if (signal?.aborted || error.name === 'AbortError' || error.type === 'cancelled') {
+                return reviewFailure(error, signal);
+            }
             console.error('[Validation] Postprocessing error, falling back:', error.message);
-            return await this.validateWithLLM(text, options.customPrompt || '');
         }
+        return this.validateWithLLM(text, options.customPrompt || '', { signal });
     }
 
     /**
@@ -418,6 +418,7 @@ class ValidationEngine {
             // PPV1-203: Use post-processing pipeline if feature flag is enabled
             // Build stream options to forward to LLM service
             const streamOpts = stream ? { stream, onThinkingChunk } : {};
+            if (options.signal) streamOpts.signal = options.signal;
 
             if (FEATURE_FLAGS.postprocessPipelineV1 && !customPrompt) {
                 llmResult = await this.validateWithPostprocessing(text, options);
@@ -456,7 +457,7 @@ class ValidationEngine {
 
         // Overall status based on results
         let status = 'success';
-        if (counts.error > 0 || (llmResult?.confidence === 'uncertain')) {
+        if (llmResult?.error || counts.error > 0 || (llmResult?.confidence === 'uncertain')) {
             status = 'error';
         } else if (counts.warning > 0 || (llmResult?.confidence === 'likely')) {
             status = 'warning';

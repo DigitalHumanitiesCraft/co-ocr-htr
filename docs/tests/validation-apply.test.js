@@ -135,12 +135,13 @@ describe('ValidationPanel LLM Apply', () => {
   });
 
   it('applies one issue from button click and marks item as applied', () => {
-    applySuggestionAtLine.mockReturnValue({
+    vi.mocked(applySuggestionAtLine).mockReturnValue({
       status: 'applied',
       message: 'Applied suggestion at line 2.'
     });
 
     const applyBtn = document.querySelector('.issue-apply-btn');
+    if (!(applyBtn instanceof HTMLButtonElement)) throw new Error('Missing Apply button');
     applyBtn.click();
 
     expect(applySuggestionAtLine).toHaveBeenCalledWith({
@@ -156,7 +157,7 @@ describe('ValidationPanel LLM Apply', () => {
   });
 
   it('marks issue as ambiguous and shows warning toast', () => {
-    applySuggestionAtLine.mockReturnValue({
+    vi.mocked(applySuggestionAtLine).mockReturnValue({
       status: 'ambiguous',
       message: 'Source text not found in the target line.'
     });
@@ -169,7 +170,7 @@ describe('ValidationPanel LLM Apply', () => {
   });
 
   it('uses remapped line from apply result for selection highlighting', () => {
-    applySuggestionAtLine.mockReturnValue({
+    vi.mocked(applySuggestionAtLine).mockReturnValue({
       status: 'applied',
       line: 5,
       message: 'Applied suggestion at line 5 (requested line 2).'
@@ -217,8 +218,8 @@ describe('ValidationPanel LLM Apply', () => {
     expect(result.message).toBe('Issue not found.');
   });
 
-  it('apply all uses descending line order and skips multiline suggestions', () => {
-    applySuggestionAtLine.mockReturnValue({
+  it('apply all uses descending line order and skips multiline and unchanged suggestions', () => {
+    vi.mocked(applySuggestionAtLine).mockReturnValue({
       status: 'applied',
       message: 'Applied.'
     });
@@ -229,21 +230,22 @@ describe('ValidationPanel LLM Apply', () => {
       issues: [
         { line: 1, text: 'prima', type: 'spelling', suggestion: 'primae', explanation: '' },
         { line: 3, text: 'tertia', type: 'spelling', suggestion: 'tercia', explanation: '' },
-        { line: 2, text: 'secunda', type: 'spelling', suggestion: 'linea\nsecvnda', explanation: '' }
+        { line: 2, text: 'secunda', type: 'spelling', suggestion: 'linea\nsecvnda', explanation: '' },
+        { line: 1, text: 'unchanged', type: 'spelling', suggestion: 'unchanged', explanation: '' }
       ]
     };
 
     validationPanel.render({
       rules: [],
       llmJudge: state.validation.llmJudge,
-      summary: { totalIssues: 3 }
+      summary: { totalIssues: 4 }
     });
 
     validationPanel.applyAllIssueCorrections();
 
     expect(applySuggestionAtLine).toHaveBeenCalledTimes(2);
-    expect(applySuggestionAtLine.mock.calls[0][0].line).toBe(3);
-    expect(applySuggestionAtLine.mock.calls[1][0].line).toBe(1);
+    expect(vi.mocked(applySuggestionAtLine).mock.calls[0][0].line).toBe(3);
+    expect(vi.mocked(applySuggestionAtLine).mock.calls[1][0].line).toBe(1);
 
     const skippedIssue = document.querySelector('.validation-issue[data-issue-index="2"]');
     expect(skippedIssue.classList.contains('failed')).toBe(true);

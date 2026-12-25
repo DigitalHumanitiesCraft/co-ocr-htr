@@ -352,6 +352,7 @@ class ExportService {
                 lines.push('### LLM Review');
                 lines.push('');
                 const confidence = {
+                    confident: 'High Confidence',
                     certain: 'High Confidence',
                     likely: 'Medium Confidence',
                     uncertain: 'Low Confidence'
@@ -378,12 +379,15 @@ class ExportService {
      */
     exportPageXml(state) {
         const timestamp = new Date().toISOString();
-        const filename = state.document.filename || 'unknown';
+        const source = state.transcription.pageImage;
+        const filename = state.document.filename || source?.filename || 'unknown';
         const segments = this.getConsistentSegments(state.transcription);
 
-        // Try to get image dimensions from state
-        const imageWidth = state.image?.naturalWidth || state.document?.width || 0;
-        const imageHeight = state.image?.naturalHeight || state.document?.height || 0;
+        // A standalone PAGE import has no loaded image. Its metadata belongs
+        // to the transcription and must survive page switches and ZIP export.
+        const dimension = (...values) => values.find(n => Number.isSafeInteger(n) && n > 0) || 0;
+        const imageWidth = dimension(state.image?.naturalWidth, state.document.width, source?.width);
+        const imageHeight = dimension(state.image?.naturalHeight, state.document.height, source?.height);
 
         const pageRegions = state.transcription?.pageRegions || [];
         const readingOrder = state.transcription?.readingOrder || [];
@@ -419,9 +423,12 @@ class ExportService {
             // Projects saved before group support only retain a flat list.
             lines.push('    <ReadingOrder>');
             lines.push(`      <OrderedGroup id="${allocateId('ro_1')}" caption="Regions reading order">`);
+            const indices = new Set();
             readingOrder.forEach((entry, idx) => {
-                if (!regionIds.has(entry.regionRef)) invalidOrder();
-                const orderIdx = Number.isInteger(entry.index) ? entry.index : idx;
+                if (!regionIds.has(entry?.regionRef)) invalidOrder();
+                const orderIdx = entry.index ?? idx;
+                if (!Number.isSafeInteger(orderIdx) || orderIdx < 0 || indices.has(orderIdx)) invalidOrder();
+                indices.add(orderIdx);
                 lines.push(`        <RegionRefIndexed index="${orderIdx}" regionRef="${this.escapeXml(entry.regionRef)}"/>`);
             });
             lines.push('      </OrderedGroup>');
@@ -577,8 +584,8 @@ class ExportService {
         }
 
         // Provider/model info for respStmt
-        const provider = state.transcription.provider || 'unknown';
-        const model = state.transcription.model || '';
+        const provider = this.escapeXml(state.transcription.provider || 'unknown');
+        const model = this.escapeXml(state.transcription.model);
 
         return `<?xml version="1.0" encoding="UTF-8"?>
 <?xml-model href="http://www.tei-c.org/release/xml/tei/custom/schema/relaxng/tei_all.rng" type="application/xml" schematypens="http://relaxng.org/ns/structure/1.0"?>
@@ -835,7 +842,7 @@ ${bodyLines.join('\n')}
         const docName = fileBaseName(state.document.filename, 'transcription');
         const folder = zip.folder(docName);
 
-        let exportedCount = 0;
+        const files = [];
         // IIIF labels repeat ("blank"), and a second file of the same name would
         // replace the first. Lower case, because Windows ignores case on unpacking.
         const usedNames = new Set(['manifest']);
@@ -860,6 +867,7 @@ ${bodyLines.join('\n')}
                     raw: transcription.raw || '',
                     segments: transcription.segments || [],
                     pageRegions: transcription.pageRegions || [],
+                    pageImage: transcription.pageImage,
                     readingOrder: transcription.readingOrder || [],
                     lines: transcription.lines || [],
                     provider: transcription.provider || '',
@@ -880,10 +888,10 @@ ${bodyLines.join('\n')}
             const filename = `${name}.${extension}`;
 
             folder.file(filename, withBom(content, format));
-            exportedCount++;
+            files.push({ pageNumber: i + 1, filename });
         }
 
-        if (exportedCount === 0) {
+        if (files.length === 0) {
             throw new Error('No pages with transcriptions to export');
         }
 
@@ -892,7 +900,8 @@ ${bodyLines.join('\n')}
             exportDate: new Date().toISOString(),
             format: format,
             pageCount: pages.length,
-            exportedPages: exportedCount,
+            exportedPages: files.length,
+            files,
             tool: 'coOCR/HTR',
             version: '2.1'
         };
@@ -905,7 +914,7 @@ ${bodyLines.join('\n')}
 
         this.download(blob, zipFilename, 'application/zip');
 
-        return { filename: zipFilename, pageCount: exportedCount, saveError };
+        return { filename: zipFilename, pageCount: files.length, saveError };
     }
 
     /**

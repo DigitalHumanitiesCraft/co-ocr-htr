@@ -37,6 +37,18 @@ const SOURCE_XML = `<?xml version="1.0" encoding="UTF-8"?>
   </Page>
 </PcGts>`;
 
+it('preserves distinct geometry for repeated readings', () => {
+  const parser = new PageXMLParser();
+  const original = parser.parse(SOURCE_XML);
+  appState.setDocument(new File([], 'brief.jpg', { type: 'image/jpeg' }), '');
+  expect(importPageXML(SOURCE_XML)).toBe(true);
+  const corrected = original.segments.map(line => line.text);
+  corrected[0] = corrected[1];
+  appState.setTranscriptionRaw(corrected.join('\n'), { syncSegments: true });
+  const result = parser.parse(new ExportService().exportPageXml(appState.getState()));
+  expect(result.segments).toEqual(original.segments.map((line, i) => ({ ...line, text: corrected[i] })));
+});
+
 it('keeps blank lines and uses word text before glyphs without borrowing word geometry', () => {
   const source = SOURCE_XML
     .replace('<TextEquiv><Unicode>Lieber Freund</Unicode></TextEquiv>', '')
@@ -62,7 +74,7 @@ describe('PAGE-XML lines containing a pipe', () => {
   it('should export the line text unchanged instead of splitting it into table cells', () => {
     const xml = SOURCE_XML.replace('ich schreibe Dir heute', 'ich schreibe | Dir heute');
     const imported = new PageXMLParser().parse(xml);
-    appState.setDocument({ name: 'brief.jpg', type: 'image/jpeg' }, '');
+    appState.setDocument(new File([], 'brief.jpg', { type: 'image/jpeg' }), '');
     appState.setTranscription({ provider: 'page-xml', model: 'import', segments: imported.segments });
 
     const service = new ExportService();
@@ -79,7 +91,7 @@ describe('PAGE-XML lines containing a pipe', () => {
 describe('PAGE-XML lines without geometry', () => {
   it('should name the inserted line that will be exported without Coords', () => {
     const imported = new PageXMLParser().parse(SOURCE_XML);
-    appState.setDocument({ name: 'brief.jpg', type: 'image/jpeg' }, '');
+    appState.setDocument(new File([], 'brief.jpg', { type: 'image/jpeg' }), '');
     appState.setTranscription({ provider: 'page-xml', model: 'import', segments: imported.segments });
     appState.setTranscriptionRaw('Lieber Freund\n[neu]\nich schreibe Dir heute\naus Baltimore', { syncSegments: true });
 
@@ -93,7 +105,7 @@ describe('PAGE-XML confidence round trip', () => {
       .replace('<TextEquiv><Unicode>Lieber Freund', '<TextEquiv conf="0.93"><Unicode>Lieber Freund');
     const parser = new PageXMLParser();
     const imported = parser.parse(xml);
-    appState.setDocument({ name: 'brief.jpg', type: 'image/jpeg' }, '');
+    appState.setDocument(new File([], 'brief.jpg', { type: 'image/jpeg' }), '');
     appState.setTranscription({ provider: 'page-xml', model: 'import', segments: imported.segments });
 
     const exported = new ExportService().exportPageXml(appState.getState());
@@ -106,9 +118,7 @@ describe('PAGE-XML round trip with a line inserted in the editor', () => {
   it('should keep each text line on its own original polygon and invent none for the new line', () => {
     const parser = new PageXMLParser();
     const imported = parser.parse(SOURCE_XML);
-    appState.setDocument({ name: 'brief.jpg', type: 'image/jpeg' }, '');
-    appState.setTranscription({ provider: 'page-xml', model: 'import', segments: imported.segments });
-    appState.setRegions(imported.segments.map(seg => ({ line: seg.lineNumber, y: seg.bounds.y })));
+    expect(importPageXML(SOURCE_XML)).toBe(true);
 
     appState.setTranscriptionRaw(
       'Lieber Freund\nich schreibe Dir heute\n[eingefuegte Zeile]\naus Baltimore',
@@ -118,19 +128,17 @@ describe('PAGE-XML round trip with a line inserted in the editor', () => {
     const xml = new ExportService().exportPageXml(appState.getState());
     const exported = parser.parse(xml).segments;
 
-    const original = Object.fromEntries(imported.segments.map(seg => [seg.text, seg]));
-    for (const line of exported.filter(seg => original[seg.text])) {
-      expect(line.polygon).toBe(original[line.text].polygon);
-      expect(line.baseline).toBe(original[line.text].baseline);
-      expect(line.id).toBe(original[line.text].id);
-    }
+    const identity = ({ id, text, polygon, baseline, regionId }) => ({ id, text, polygon, baseline, regionId });
+    const expected = imported.segments.map(identity);
+    expected.splice(2, 0, {
+      id: 'line_3', text: '[eingefuegte Zeile]', polygon: '', baseline: '', regionId: 'r1'
+    });
+    expect(exported.map(identity)).toEqual(expected);
 
     // Viewer boxes follow their lines: old line 3 is now line 4, the new line 3 has no box
     expect(appState.getState().regions.map(r => [r.line, r.y]))
       .toEqual([[1, imported.segments[0].bounds.y], [2, imported.segments[1].bounds.y], [4, imported.segments[2].bounds.y]]);
 
-    const inserted = exported.find(seg => seg.text === '[eingefuegte Zeile]');
-    expect(inserted.polygon).toBe('');
     expect(xml).toMatch(/<TextLine id="line_3">\s*<TextEquiv/);
   });
 });
@@ -165,7 +173,7 @@ describe('PAGE-XML multi-region geometry, type and reading order round trip', ()
 
     const parser = new PageXMLParser();
     const imported = parser.parse(multiRegionXml);
-    appState.setDocument({ name: 'folio.jpg', type: 'image/jpeg' }, '');
+    appState.setDocument(new File([], 'folio.jpg', { type: 'image/jpeg' }), '');
     appState.setTranscription({
       provider: 'page-xml',
       model: 'import',
@@ -264,6 +272,10 @@ it('exports legacy reading orders but rejects unsupported or dangling references
   const transcription = { pageRegions: [{ id: 'r1' }], readingOrder: [{ index: 3, regionRef: 'r1' }] };
   const render = () => service.exportPageXml({ document: {}, transcription });
   expect(render()).toContain('<RegionRefIndexed index="3" regionRef="r1"/>');
+  transcription.pageRegions.push({ id: 'r2' });
+  transcription.readingOrder.push({ index: 3, regionRef: 'r2' });
+  expect(render).toThrow('toast.pageXmlOrderUnsupported');
+  transcription.readingOrder.pop();
   transcription.readingOrder[0].regionRef = 'graphic';
   expect(render).toThrow('toast.pageXmlOrderUnsupported');
   for (const child of ['<RegionRefIndexed index="0" regionRef="graphic"/>',

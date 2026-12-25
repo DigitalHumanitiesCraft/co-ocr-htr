@@ -1,34 +1,47 @@
-/**
- * E2E: a PAGE-XML export with a line that has no coordinates warns and names
- * the line, because the export invents no geometry.
- */
+import { readFile } from 'node:fs/promises';
 import { test, expect } from './fixtures.js';
 
-test('warns about lines exported without Coords', async ({ page }) => {
+test('upload image and PAGE XML, correct text and download the original geometry', async ({ page }) => {
     await page.addInitScript(() => {
         localStorage.setItem('coocr:settings', JSON.stringify({ welcome_dismissed: true }));
     });
-    await page.setViewportSize({ width: 1400, height: 900 });
-    const initialized = page.waitForEvent('console', msg => msg.text() === 'coOCR/HTR: Initialized');
     await page.goto('/');
-    await initialized;
 
-    await page.evaluate(async () => {
-        const { samplesService } = await import('./js/services/samples.js');
-        await samplesService.loadSample('seed-ledger');
-    });
+    async function upload(button, type, path) {
+        await page.locator('#btnUpload').click();
+        const opened = page.waitForEvent('filechooser');
+        await page.locator(button).click();
+        const chooser = await opened;
+        // setFiles alone bypasses the file type filter in the native chooser.
+        expect((await chooser.element().getAttribute('accept')).split(',')).toContain(type);
+        await chooser.setFiles(path);
+    }
+
+    await upload('#btnUploadFile', 'image/png', 'samples/example/ledger.png');
+    await expect(page.locator('#headerFilename')).toContainText('ledger.png');
+    await upload('#btnUploadPageXML', '.xml', 'samples/example/ledger.xml');
     const editor = page.locator('#transcriptionText');
-    await expect(editor).toBeVisible();
-    await editor.evaluate(el => {
-        el.value = 'neue Zeile\n' + el.value;
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    await expect(editor).toHaveValue(/^SEFD LEDGER/);
+    const corrected = (await editor.inputValue()).replace('SEFD', 'SEED');
+    await editor.fill(corrected);
+    await editor.fill('New line\n' + corrected);
 
+    await page.locator('#btnExport').click();
+    await page.locator('#exportDialog input[value=xml]').check();
     const download = page.waitForEvent('download');
-    await page.evaluate(() => document.dispatchEvent(new CustomEvent('exportRequested', {
-        detail: { format: 'xml', includeValidation: false, includeMetadata: true }
-    })));
-    await download;
+    await page.locator('#downloadExport').click();
+    const xml = await readFile(await (await download).path(), 'utf8');
+    await expect(page.locator('.toast-warning .toast-message')).toContainText(/Line 1 .*without Coords/);
 
-    await expect(page.locator('.toast-warning .toast-message')).toContainText('Coords');
+    const lines = await page.evaluate(source => {
+        const doc = new DOMParser().parseFromString(source, 'application/xml');
+        return [...doc.querySelectorAll('TextLine')].map(line => ({
+            id: line.id,
+            text: line.querySelector('Unicode').textContent,
+            coords: line.querySelector('Coords')?.getAttribute('points') ?? null
+        }));
+    }, xml);
+    expect(lines.map(line => line.text)).toEqual(['New line', ...corrected.split('\n')]);
+    expect(lines.filter(line => !line.coords).map(line => line.text)).toEqual(['New line']);
+    expect(lines[1]).toEqual({ id: 'line_1', text: 'SEED LEDGER', coords: '110,69 714,69 714,162 110,162' });
 });

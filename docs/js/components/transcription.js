@@ -11,6 +11,7 @@
  */
 
 import { llmService } from '../services/llm.js';
+import { getById } from '../utils/dom.js';
 import { appState } from '../state.js';
 import { FEATURE_FLAGS } from '../utils/constants.js';
 import { dialogManager } from './dialogs.js';
@@ -27,6 +28,8 @@ class TranscriptionManager {
         this.transcribeBtn = null;
         this.transcribeDialog = null;
         this.startBtn = null;
+        this.contextProject = null;
+        this.savedContext = null;
         this.isTranscribing = false;
     }
 
@@ -34,8 +37,8 @@ class TranscriptionManager {
      * Initialize transcription functionality
      */
     init() {
-        this.transcribeBtn = document.getElementById('btnTranscribe');
-        this.transcribeDialog = document.getElementById('transcribeDialog');
+        this.transcribeBtn = getById('btnTranscribe', HTMLButtonElement);
+        this.transcribeDialog = getById('transcribeDialog', HTMLDialogElement);
         this.startBtn = document.getElementById('startTranscription');
 
         if (!this.transcribeBtn) {
@@ -57,6 +60,14 @@ class TranscriptionManager {
         if (this.startBtn) {
             this.startBtn.addEventListener('click', () => this.handleTranscribe());
         }
+
+        // Bind once, as the same dialog opens for every page.
+        document.querySelectorAll('input[name="pageSelection"]').forEach(radio => {
+            radio.addEventListener('change', () => {
+                const warning = document.getElementById('batchWarning');
+                if (warning) warning.hidden = this.getSelectedPageMode() !== 'all';
+            });
+        });
 
         // Close dialog on backdrop click
         if (this.transcribeDialog) {
@@ -87,18 +98,19 @@ class TranscriptionManager {
 
         // Validate document is loaded
         const state = appState.getState();
-        if (!state.document.dataUrl && state.image.url === 'assets/mock-document.jpg') {
+        if (!state.document.dataUrl && !state.image.url) {
             dialogManager.showToast(t('toast.loadDocFirst'), 'warning');
             return;
         }
 
-        // Pre-fill context from existing state
+        // Keep drafts across dialog openings only for the same project and saved context.
         const context = appState.getDocumentContext();
-        if (context) {
-            contextManager.populateForm(context);
-            // Open the details if context exists
-            const details = document.getElementById('contextDetails');
-            if (details) details.open = true;
+        if (state.project !== this.contextProject || context !== this.savedContext) {
+            contextManager.populateForm(context || {});
+            this.contextProject = state.project;
+            this.savedContext = context;
+            const details = getById('contextDetails', HTMLDetailsElement);
+            if (details) details.open = Boolean(context);
         }
 
         // Update model info display
@@ -172,9 +184,6 @@ class TranscriptionManager {
     async handleTranscribe() {
         if (this.isTranscribing) return;
 
-        // Save context from form
-        contextManager.saveContextSilent();
-
         // Validate API key is configured
         if (!llmService.hasApiKey()) {
             const provider = llmService.activeProvider;
@@ -196,23 +205,24 @@ class TranscriptionManager {
             this.transcribeDialog.close();
         }
 
-        // If multi-page and "all" selected, do batch transcription
-        if (isMultiPage && pageMode === 'all') {
-            await this.transcribeAllPages();
-            return;
-        }
-
-        // Single page transcription (current page). Corrections are not under
-        // undo once a new transcription arrives, so ask before replacing them.
-        if (state.transcription?.raw?.trim()) {
+        // Batch results replace stored readings even on pages that are not open.
+        const batch = isMultiPage && pageMode === 'all';
+        const hasText = state.transcription?.raw?.trim() || state.transcription?.segments?.length;
+        if (hasText || (batch && state.pages.some((_, i) => appState.getPageStatus(i).hasTranscription))) {
             const replace = await dialogManager.showConfirm(
-                t('confirm.overwriteTranscription'),
-                t('confirm.overwriteTranscriptionText'),
+                t(batch ? 'confirm.overwriteBatchTranscriptions' : 'confirm.overwriteTranscription'),
+                t(batch ? 'confirm.overwriteBatchTranscriptionsText' : 'confirm.overwriteTranscriptionText'),
                 t('confirm.overwrite'),
                 t('dialog.cancel'),
                 { icon: 'warning' }
             );
             if (!replace) return;
+        }
+
+        contextManager.saveContextSilent();
+        if (batch) {
+            await this.transcribeAllPages();
+            return;
         }
 
         this.setLoading(true);
@@ -403,19 +413,11 @@ class TranscriptionManager {
         const btnText = this.transcribeBtn.querySelector('.btn-text');
         const btnSpinner = this.transcribeBtn.querySelector('.btn-spinner');
 
-        if (loading) {
-            this.transcribeBtn.disabled = true;
-            this.transcribeBtn.classList.add('loading');
-            if (btnText) btnText.hidden = true;
-            if (btnSpinner) btnSpinner.hidden = false;
-            appState.setLoading(true, t('dynamic.transcribing'));
-        } else {
-            this.transcribeBtn.disabled = false;
-            this.transcribeBtn.classList.remove('loading');
-            if (btnText) btnText.hidden = false;
-            if (btnSpinner) btnSpinner.hidden = true;
-            appState.setLoading(false);
-        }
+        this.transcribeBtn.disabled = loading;
+        this.transcribeBtn.classList.toggle('loading', loading);
+        btnText?.toggleAttribute('hidden', loading);
+        btnSpinner?.toggleAttribute('hidden', !loading);
+        appState.setLoading(loading, loading ? t('dynamic.transcribing') : '');
     }
 
     /**
@@ -425,8 +427,7 @@ class TranscriptionManager {
         if (!this.transcribeBtn) return;
 
         const state = appState.getState();
-        const hasDocument = state.document.dataUrl ||
-            (state.image.url && state.image.url !== 'assets/mock-document.jpg');
+        const hasDocument = state.document.dataUrl || state.image.url;
 
         // Button is enabled if we have a document
         // (API key check happens on click)
@@ -467,7 +468,7 @@ class TranscriptionManager {
             }
 
             if (batchPageCountEl) {
-                batchPageCountEl.textContent = totalPages;
+                batchPageCountEl.textContent = String(totalPages);
             }
 
             // Estimate tokens (~1000 tokens per page average)
@@ -476,19 +477,9 @@ class TranscriptionManager {
                 batchTokenEstimateEl.textContent = `${estimatedTokens.toLocaleString()} Tokens`;
             }
 
-            // Bind radio button change to show/hide warning
-            const radioButtons = document.querySelectorAll('input[name="pageSelection"]');
-            radioButtons.forEach(radio => {
-                radio.addEventListener('change', () => {
-                    if (batchWarningEl) {
-                        batchWarningEl.hidden = radio.value !== 'all';
-                    }
-                });
-            });
-
             // Reset to "current" and hide warning
             const currentRadio = document.querySelector('input[name="pageSelection"][value="current"]');
-            if (currentRadio) currentRadio.checked = true;
+            if (currentRadio instanceof HTMLInputElement) currentRadio.checked = true;
             if (batchWarningEl) batchWarningEl.hidden = true;
         }
     }
@@ -498,7 +489,7 @@ class TranscriptionManager {
      */
     getSelectedPageMode() {
         const selected = document.querySelector('input[name="pageSelection"]:checked');
-        return selected?.value || 'current';
+        return selected instanceof HTMLInputElement ? selected.value : 'current';
     }
 
     /**

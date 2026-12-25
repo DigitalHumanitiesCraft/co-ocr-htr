@@ -23,9 +23,6 @@ function setupDOM() {
     `;
 }
 
-// Import after DOM is set up (auto-init fires on import)
-// eslint-disable-next-line no-unused-vars -- imported for side-effect auto-init
-let thinkingPanel;
 let appState;
 
 beforeEach(async () => {
@@ -36,10 +33,7 @@ beforeEach(async () => {
     const stateModule = await import('../js/state.js');
     appState = stateModule.appState;
 
-    const thinkingModule = await import('../js/components/thinking.js');
-    thinkingPanel = thinkingModule.thinkingPanel;
-    // Auto-init already ran during import (DOM is ready in jsdom)
-    // Do NOT call init() again to avoid double event binding
+    await import('../js/components/thinking.js');
 });
 
 describe('ThinkingPanel', () => {
@@ -58,7 +52,7 @@ describe('ThinkingPanel', () => {
             expect(section.classList.contains('thinking-active')).toBe(true);
         });
 
-        it('should set the header with operation and provider info', () => {
+        it('shows the operation in the header', () => {
             appState.emitThinkingStart({
                 operation: 'transcription',
                 provider: 'gemini',

@@ -15,7 +15,7 @@ describe('i18n document language', () => {
     document.documentElement.lang = 'en';
     globalThis.fetch = vi.fn(async (url) => {
       const lang = String(url).match(/(en|de)\.json/)[1];
-      return { ok: true, json: async () => dictionary(lang) };
+      return Response.json(dictionary(lang));
     });
   });
 

@@ -13,11 +13,11 @@ export const PROVIDERS = {
     endpoint: 'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
     defaultModel: 'gemini-3-flash-preview',
     models: [
-      { id: 'gemini-3-flash-preview', name: 'Gemini 3 Flash (fast)', recommended: true },
-      { id: 'gemini-3-pro-preview', name: 'Gemini 3 Pro (best quality)' },
+      { id: 'gemini-3-flash-preview', name: 'Gemini 3 Flash', recommended: true },
+      { id: 'gemini-3-pro-preview', name: 'Gemini 3 Pro' },
       { id: 'custom', name: 'Custom model...', hint: 'Any Gemini model ID' }
     ],
-    authType: 'query',
+    authType: 'header',
     supportsVision: true,
     apiKeyUrl: 'https://aistudio.google.com/apikey',
     apiKeyPlaceholder: 'AIza...'
@@ -27,8 +27,8 @@ export const PROVIDERS = {
     endpoint: 'https://api.openai.com/v1/chat/completions',
     defaultModel: 'gpt-5.2',
     models: [
-      { id: 'gpt-5.2', name: 'GPT-5.2 (Recommended)', recommended: true },
-      { id: 'gpt-5.2-mini', name: 'GPT-5.2 Mini (faster)' },
+      { id: 'gpt-5.2', name: 'GPT-5.2', recommended: true },
+      { id: 'gpt-5.2-mini', name: 'GPT-5.2 Mini' },
       { id: 'custom', name: 'Custom model...', hint: 'Any OpenAI model ID' }
     ],
     authType: 'bearer',
@@ -41,9 +41,9 @@ export const PROVIDERS = {
     endpoint: 'https://api.anthropic.com/v1/messages',
     defaultModel: 'claude-sonnet-5-5',
     models: [
-      { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5 (Recommended)', recommended: true },
-      { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5 (faster)' },
-      { id: 'claude-opus-5-5', name: 'Claude Opus 5.5 (best quality)' },
+      { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', recommended: true },
+      { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' },
+      { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
       { id: 'custom', name: 'Custom model...', hint: 'e.g. claude-sonnet-*' }
     ],
     authType: 'header',
@@ -56,7 +56,7 @@ export const PROVIDERS = {
     endpoint: 'https://api.mistral.ai/v1/ocr',
     defaultModel: 'mistral-ocr-latest',
     models: [
-      { id: 'mistral-ocr-latest', name: 'Mistral OCR (Recommended)', recommended: true },
+      { id: 'mistral-ocr-latest', name: 'Mistral OCR', recommended: true },
       { id: 'custom', name: 'Custom model...', hint: 'Any Mistral OCR model ID' }
     ],
     authType: 'bearer',
@@ -69,7 +69,7 @@ export const PROVIDERS = {
     endpoint: '',
     defaultModel: 'mistral-ocr-latest',
     models: [
-      { id: 'mistral-ocr-latest', name: 'Mistral OCR (Recommended)', recommended: true },
+      { id: 'mistral-ocr-latest', name: 'Mistral OCR', recommended: true },
       { id: 'custom', name: 'Custom model...', hint: 'Azure deployment model ID' }
     ],
     authType: 'api-key',
@@ -83,7 +83,7 @@ export const PROVIDERS = {
     endpoint: DEFAULT_OLLAMA_ENDPOINT,
     defaultModel: 'deepseek-ocr',
     models: [
-      { id: 'deepseek-ocr', name: 'DeepSeek-OCR (Recommended)', recommended: true },
+      { id: 'deepseek-ocr', name: 'DeepSeek-OCR', recommended: true },
       { id: 'llava', name: 'LLaVA' },
       { id: 'llama3.2-vision', name: 'Llama 3.2 Vision' },
       { id: 'custom', name: 'Custom model...', hint: 'ollama list shows installed models' }

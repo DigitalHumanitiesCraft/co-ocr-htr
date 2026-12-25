@@ -1,8 +1,3 @@
-/**
- * prototype/js/state.js
- * Central State Management with EventTarget
- */
-
 import { storage } from './services/storage.js';
 import { t } from './services/i18n.js';
 import { alignLines } from './utils/lineAlign.js';
@@ -14,6 +9,21 @@ function generateId() {
   return crypto.randomUUID();
 }
 
+function emptyTranscription() {
+  return {
+    id: null,
+    provider: '',
+    model: '',
+    raw: '',
+    segments: [],
+    columns: [],
+    lines: [],
+    pageImage: null,
+    pageRegions: [],
+    readingOrder: []
+  };
+}
+
 /**
  * Application State
  * Central state management using native EventTarget for event dispatching
@@ -22,7 +32,15 @@ class AppState extends EventTarget {
   constructor() {
     super();
 
-    this.data = {
+    this.data = this._initialState();
+
+    // A crash skips the pagehide flush, so keep the debounce short.
+    this._autoSaveTimer = null;
+    this._autoSaveDelay = 1500;
+  }
+
+  _initialState() {
+    return {
       // Active project
       project: {
         id: null,
@@ -48,7 +66,7 @@ class AppState extends EventTarget {
 
       // Legacy image (for backward compatibility with viewer.js)
       image: {
-        url: 'assets/mock-document.jpg',
+        url: '',
         width: 0,
         height: 0
       },
@@ -57,15 +75,7 @@ class AppState extends EventTarget {
       regions: [],
 
       // Transcription data (current page)
-      transcription: {
-        id: null,
-        provider: '',       // gemini, openai, anthropic, deepseek, ollama
-        model: '',
-        raw: '',            // Raw response from LLM
-        segments: [],       // Parsed segments with line numbers
-        columns: [],        // Column definitions for structured data
-        lines: []           // Markdown table lines (generated from segments)
-      },
+      transcription: emptyTranscription(),
 
       // Description data (illuminated initials analysis, current page)
       description: {
@@ -94,7 +104,7 @@ class AppState extends EventTarget {
         pipeline: null      // Post-processing pipeline metadata (stage2/stage3 status, duration)
       },
 
-      // Corrections made by user
+      // Preserve correction records from older projects.
       corrections: [],
 
       // Batch results (all pages)
@@ -122,6 +132,7 @@ class AppState extends EventTarget {
         error: null
       },
 
+      context: null,
       // Project-level transcription rules (Markdown)
       transcriptionRulesMarkdown: '',
 
@@ -131,14 +142,6 @@ class AppState extends EventTarget {
         updatedAt: null
       }
     };
-
-    // Auto-save timer
-    this._autoSaveTimer = null;
-    // Short debounce: a crash skips the pagehide flush, so a long delay would
-    // lose fresh work.
-    this._autoSaveDelay = 1500;
-
-    // Don't auto-restore - let main.js handle the confirmation dialog
   }
 
   // ============================================
@@ -147,11 +150,6 @@ class AppState extends EventTarget {
 
   getState() {
     return this.data;
-  }
-
-  // Legacy getter for backward compatibility
-  get transcription() {
-    return this.data.transcription.lines;
   }
 
   get zoom() {
@@ -186,24 +184,9 @@ class AppState extends EventTarget {
       clearTimeout(this._autoSaveTimer);
       this._autoSaveTimer = null;
     }
-    this.data.project = { id: null, name: '' };
-    this.data.document = { id: null, filename: '', mimeType: '', dataUrl: '', width: 0, height: 0 };
-    this.data.pages = [];
-    this.data.currentPageIndex = 0;
-    this.data.pageTranscriptions = {};
-    this.data.image = { url: '', width: 0, height: 0 };
-    this.data.regions = [];
-    this.data.transcription = { id: null, provider: '', model: '', raw: '', segments: [], columns: [], lines: [] };
-    this.data.description = { id: null, provider: 'gemini', model: '', customPrompt: '', raw: '', timestamp: null };
-    this.data.pageDescriptions = {};
-    this.data.batchDescriptions = [];
-    this.data.validation = { status: 'idle', rules: [], llmJudge: null, summary: null, timestamp: null, customPrompt: '', pipeline: null };
-    this.data.corrections = [];
-    this.data.batchTranscriptions = [];
-    this.data.batchValidations = [];
-    this.data.context = null;
-    this.data.transcriptionRulesMarkdown = '';
-    this.data.meta = { createdAt: null, updatedAt: null };
+    const next = this._initialState();
+    next.ui.zoom = this.data.ui.zoom;
+    Object.assign(this.data, next);
   }
 
   /**
@@ -241,20 +224,10 @@ class AppState extends EventTarget {
       currentPage: 1
     };
 
-    // Also update legacy image for backward compatibility
-    this.data.image.url = dataUrl;
+    this.data.image = { url: dataUrl, width: 0, height: 0 };
 
     // Reset transcription, regions, and validation
-    this.data.transcription = {
-      ...this.data.transcription,
-      id: null,
-      provider: '',
-      model: '',
-      raw: '',
-      segments: [],
-      columns: [],
-      lines: []
-    };
+    this.data.transcription = emptyTranscription();
     this.data.regions = [];  // Clear bounding boxes
     this._emit('regionsChanged', { regions: [] });  // Notify UI to clear overlays
 
@@ -443,24 +416,14 @@ class AppState extends EventTarget {
     const savedTranscription = this.data.pageTranscriptions[page.id];
     if (savedTranscription) {
       this.data.transcription = {
-        ...this.data.transcription,
+        ...emptyTranscription(),
         ...savedTranscription,
-        pageRegions: savedTranscription.pageRegions || [],
-        readingOrder: savedTranscription.readingOrder || [],
-        lines: this._segmentsToLines(savedTranscription.segments || [])
+        lines: this._segmentsToLines(savedTranscription.segments || [], savedTranscription.columns)
       };
       this.data.regions = savedTranscription.regions || [];
     } else {
       // Reset transcription for new page
-      this.data.transcription = {
-        id: null,
-        provider: '',
-        model: '',
-        raw: '',
-        segments: [],
-        columns: [],
-        lines: []
-      };
+      this.data.transcription = emptyTranscription();
       this.data.regions = [];
     }
 
@@ -537,6 +500,7 @@ class AppState extends EventTarget {
   _pageRecord(transcription, regions) {
     return {
       segments: transcription.segments || [],
+      pageImage: transcription.pageImage || null,
       pageRegions: transcription.pageRegions || [],
       readingOrder: transcription.readingOrder || [],
       columns: transcription.columns || [],
@@ -623,15 +587,6 @@ class AppState extends EventTarget {
   }
 
   // ============================================
-  // Image (Legacy compatibility)
-  // ============================================
-
-  setImage(url) {
-    this.data.image.url = url;
-    this._emit('imageChanged', { url });
-  }
-
-  // ============================================
   // Selection & Zoom
   // ============================================
 
@@ -666,10 +621,11 @@ class AppState extends EventTarget {
       model: data.model || '',
       raw,
       segments,
+      pageImage: data.pageImage || null,
       pageRegions: data.pageRegions || [],
       readingOrder: data.readingOrder || [],
       columns,
-      lines: this._segmentsToLines(segments)
+      lines: this._segmentsToLines(segments, columns)
     };
 
     this.data.meta.updatedAt = new Date().toISOString();
@@ -957,39 +913,13 @@ class AppState extends EventTarget {
     this._emit('regionsChanged', { count: regions.length });
   }
 
-  /**
-   * Update a single segment (after user edit)
-   */
-  updateSegment(lineNumber, updates) {
-    const segment = this.data.transcription.segments.find(s => s.lineNumber === lineNumber);
-    if (segment) {
-      const original = { ...segment };
-      Object.assign(segment, updates);
-
-      // Track correction
-      this.data.corrections.push({
-        lineNumber,
-        original: original.text,
-        corrected: segment.text,
-        timestamp: new Date().toISOString()
-      });
-
-      // Regenerate lines
-      this.data.transcription.lines = this._segmentsToLines(this.data.transcription.segments);
-
-      this.data.meta.updatedAt = new Date().toISOString();
-      this._emit('transcriptionUpdated', { lineNumber, segment });
-      this._scheduleAutoSave();
-    }
-  }
-
-  _segmentsToLines(segments) {
+  _segmentsToLines(segments, sourceColumns = []) {
     // Convert segments to markdown table lines
     if (!segments.length) return [];
 
     // Get columns or use default
-    const columns = this.data.transcription.columns.length > 0
-      ? this.data.transcription.columns
+    const columns = sourceColumns.length > 0
+      ? sourceColumns
       : [{ id: 'text', label: 'Text' }];
 
     const lines = [];
@@ -1040,7 +970,8 @@ class AppState extends EventTarget {
       return next;
     });
 
-    this.data.transcription.lines = this._segmentsToLines(this.data.transcription.segments);
+    const { segments, columns } = this.data.transcription;
+    this.data.transcription.lines = this._segmentsToLines(segments, columns);
 
     // Viewer regions are keyed by line number and must follow their line, not its old position
     const shifted = origin.length !== previousSegments.length || origin.some((from, to) => from !== to);
@@ -1177,6 +1108,15 @@ class AppState extends EventTarget {
   // Project Management
   // ============================================
 
+  async deleteProject(id) {
+    await storage.deleteProject(id);
+    if (this.data.project.id !== id) return;
+    this._resetState();
+    this._emit('projectChanged', this.data.project);
+    this._emit('documentLoaded', { filename: '', mimeType: '' });
+    this._emit('sessionCleared');
+  }
+
   /**
    * Create a new project and set it as active
    * @param {string} name - Project name
@@ -1201,21 +1141,6 @@ class AppState extends EventTarget {
     return project;
   }
 
-  /**
-   * Switch to a different project (saves current, loads new)
-   * @param {string} projectId
-   */
-  async switchProject(projectId) {
-    // Save current project if active
-    if (this.data.project.id) {
-      await this._saveSession();
-    }
-
-    // Load new project
-    await this.restoreSession(projectId);
-    storage.setActiveProjectId(projectId);
-  }
-
   // ============================================
   // Session Management (async -- IndexedDB)
   // ============================================
@@ -1235,7 +1160,8 @@ class AppState extends EventTarget {
     this._autoSaveTimer = null;
     return this._saveSession(unloading).catch(err => {
       console.warn('[State] Auto-save failed:', err.message);
-      this.showToast(t('toast.autoSaveFailed', { message: err.message }), 'error', 6000);
+      const message = err.name === 'SessionConflictError' ? t('toast.sessionConflict') : err.message;
+      this.showToast(t('toast.autoSaveFailed', { message }), 'error', 6000);
     });
   }
 
@@ -1300,27 +1226,20 @@ class AppState extends EventTarget {
 
     const session = await storage.loadSession(projectId);
 
-    // Set project info
+    const images = await storage.loadAllImages(projectId);
+
+    // Older sessions omit fields. Merge them into fresh defaults only after
+    // all reads succeed, so an unavailable project leaves the current one intact.
+    this._resetState();
     this.data.project = { id: project.id, name: project.name };
     storage.setActiveProjectId(projectId);
 
     if (session) {
       // Restore data
       if (session.document) this.data.document = { ...this.data.document, ...session.document };
-      if (session.transcription) this.data.transcription = session.transcription;
-      if (session.description) this.data.description = session.description;
-      if (session.validation) {
-        this.data.validation = {
-          status: 'idle',
-          rules: [],
-          llmJudge: null,
-          summary: null,
-          timestamp: null,
-          customPrompt: '',
-          pipeline: null,
-          ...session.validation
-        };
-      }
+      if (session.transcription) Object.assign(this.data.transcription, session.transcription);
+      if (session.description) Object.assign(this.data.description, session.description);
+      if (session.validation) Object.assign(this.data.validation, session.validation);
       if (session.corrections) this.data.corrections = session.corrections;
       if (session.regions) this.data.regions = session.regions;
       if (session.context !== undefined) this.data.context = session.context;
@@ -1334,40 +1253,11 @@ class AppState extends EventTarget {
       if (session.batchTranscriptions) this.data.batchTranscriptions = session.batchTranscriptions;
       if (session.batchDescriptions) this.data.batchDescriptions = session.batchDescriptions;
       if (session.batchValidations) this.data.batchValidations = session.batchValidations;
-    } else {
-      // Reset to empty state when no session exists (prevents stale data from previous project)
-      this.data.document = { id: null, filename: '', mimeType: '', dataUrl: '', width: 0, height: 0 };
-      this.data.image = { url: '', width: 0, height: 0 };
-      this.data.transcription = { id: null, provider: '', model: '', raw: '', segments: [], columns: [], lines: [] };
-      this.data.description = { id: null, provider: 'gemini', model: '', customPrompt: '', raw: '', timestamp: null };
-      this.data.pageDescriptions = {};
-      this.data.batchDescriptions = [];
-      this.data.validation = { status: 'idle', rules: [], llmJudge: null, summary: null, timestamp: null, customPrompt: '', pipeline: null };
-      this.data.corrections = [];
-      this.data.regions = [];
-      this.data.context = null;
-      this.data.meta = { createdAt: null, updatedAt: null };
-      this.data.pages = [];
-      this.data.currentPageIndex = 0;
-      this.data.pageTranscriptions = {};
-      this.data.batchTranscriptions = [];
-      this.data.batchValidations = [];
-      this.data.batch = {
-        operation: null,
-        status: 'idle',
-        currentIndex: 0,
-        total: 0,
-        successCount: 0,
-        errorCount: 0,
-        abortRequested: false
-      };
     }
 
-    // Always assign, so a project without rules does not inherit the previous project's rules
     this.data.transcriptionRulesMarkdown = migrateTranscriptionRules(project.rules?.transcription).markdown;
 
     // Restore images from IDB
-    const images = await storage.loadAllImages(projectId);
     if (Object.keys(images).length > 0) {
       // Restore single-doc image
       if (this.data.document.id && images[this.data.document.id]) {

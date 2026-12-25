@@ -21,9 +21,14 @@ import { applySuggestionAtLine } from '../editor.js';
 import { dialogManager } from './dialogs.js';
 import { batchProgress } from './batch-progress.js';
 import { contextManager } from './context.js';
-import { getById, show, hide, select, selectAll, setText, setHTML } from '../utils/dom.js';
+import { getById, show, hide, selectAll, setText, setHTML } from '../utils/dom.js';
 import { escapeHtml } from '../utils/textFormatting.js';
 import { t } from '../services/i18n.js';
+
+function hasCorrection(issue) {
+    const proposal = issue?.suggestion?.trim();
+    return !!proposal && proposal !== issue.text?.trim();
+}
 
 /**
  * Validation Panel Manager
@@ -61,7 +66,7 @@ class ValidationPanel {
         }
 
         // Get dialog elements
-        this.validateDialog = getById('validateDialog');
+        this.validateDialog = getById('validateDialog', HTMLDialogElement);
         this.startValidationBtn = getById('startValidation');
 
         this.bindEvents();
@@ -80,10 +85,10 @@ class ValidationPanel {
      */
     updateVisibility() {
         const state = appState.getState();
-        // Check for document: multi-page (pages array) OR single page (document.dataUrl or non-mock image)
+        // Check for document: multi-page (pages array) OR single page
         const hasDocument = state.pages?.length > 0 ||
                             state.document?.dataUrl ||
-                            (state.image?.url && state.image.url !== 'assets/mock-document.jpg');
+                            state.image?.url;
         // Check for transcription: raw text OR segments
         const hasTranscription = (state.transcription?.raw && state.transcription.raw.trim().length > 0) ||
                                   state.transcription?.segments?.length > 0;
@@ -95,8 +100,8 @@ class ValidationPanel {
             // No document: hide all content, show minimal state
             if (this.emptyState) {
                 this.emptyState.hidden = false;
-                setText(select('h4', this.emptyState), t('dynamic.noDocument'));
-                setText(select('p', this.emptyState), t('dynamic.loadDocToValidate'));
+                setText(this.emptyState.querySelector('h4'), t('dynamic.noDocument'));
+                setText(this.emptyState.querySelector('p'), t('dynamic.loadDocToValidate'));
             }
             hide(this.ruleSection);
             hide(this.aiSection);
@@ -109,8 +114,8 @@ class ValidationPanel {
             // Document but no transcription: show empty state with hint
             if (this.emptyState) {
                 this.emptyState.hidden = false;
-                setText(select('h4', this.emptyState), t('dynamic.noValidationYet'));
-                setText(select('p', this.emptyState), t('dynamic.runTranscriptionFirst'));
+                setText(this.emptyState.querySelector('h4'), t('dynamic.noValidationYet'));
+                setText(this.emptyState.querySelector('p'), t('dynamic.runTranscriptionFirst'));
             }
             hide(this.ruleSection);
             hide(this.aiSection);
@@ -122,7 +127,7 @@ class ValidationPanel {
      */
     bindEvents() {
         // Validate button in editor panel - opens dialog
-        this.validateBtn = getById('btnValidate');
+        this.validateBtn = getById('btnValidate', HTMLButtonElement);
         if (this.validateBtn) {
             this.validateBtn.addEventListener('click', () => this.openValidateDialog());
         }
@@ -174,7 +179,7 @@ class ValidationPanel {
 
         // Listen for validation state changes
         appState.addEventListener('validationComplete', (e) => {
-            this.render(e.detail);
+            if (e instanceof CustomEvent) this.render(e.detail);
         });
 
         // Check initial state for validate button
@@ -247,22 +252,23 @@ class ValidationPanel {
             }
 
             if (batchPageCountEl) {
-                batchPageCountEl.textContent = totalPages;
+                batchPageCountEl.textContent = String(totalPages);
             }
 
             // Bind radio button change to show/hide warning
             const radioButtons = document.querySelectorAll('input[name="validatePageSelection"]');
             radioButtons.forEach(radio => {
-                radio.addEventListener('change', () => {
+                if (!(radio instanceof HTMLInputElement)) return;
+                radio.onchange = () => {
                     if (batchWarningEl) {
                         batchWarningEl.hidden = radio.value !== 'all';
                     }
-                });
+                };
             });
 
             // Reset to "current" and hide warning
             const currentRadio = document.querySelector('input[name="validatePageSelection"][value="current"]');
-            if (currentRadio) currentRadio.checked = true;
+            if (currentRadio instanceof HTMLInputElement) currentRadio.checked = true;
             if (batchWarningEl) batchWarningEl.hidden = true;
         }
     }
@@ -273,7 +279,7 @@ class ValidationPanel {
     updateLLMModeHint() {
         const llmModeItem = getById('llmModeItem');
         const llmModeHint = getById('llmModeHint');
-        const enableLLMCheckbox = getById('enableLLM');
+        const enableLLMCheckbox = getById('enableLLM', HTMLInputElement);
         const customPromptDetails = document.querySelector('.custom-prompt-details');
 
         if (!llmModeHint) return;
@@ -290,7 +296,7 @@ class ValidationPanel {
                 enableLLMCheckbox.disabled = false;
                 enableLLMCheckbox.checked = true;
             }
-            if (customPromptDetails) customPromptDetails.style.display = '';
+            if (customPromptDetails instanceof HTMLElement) customPromptDetails.style.display = '';
         } else {
             llmModeHint.textContent = t('dynamic.apiKeyRequiredShort');
             if (llmModeItem) llmModeItem.classList.add('disabled');
@@ -298,7 +304,7 @@ class ValidationPanel {
                 enableLLMCheckbox.checked = false;
                 enableLLMCheckbox.disabled = true;
             }
-            if (customPromptDetails) customPromptDetails.style.display = 'none';
+            if (customPromptDetails instanceof HTMLElement) customPromptDetails.style.display = 'none';
         }
     }
 
@@ -318,19 +324,19 @@ class ValidationPanel {
      */
     getValidationOptions() {
         const options = {
-            checkMarkers: getById('checkMarkers')?.checked ?? true,
-            checkStats: getById('checkStats')?.checked ?? true,
-            checkArtifacts: getById('checkArtifacts')?.checked ?? true,
-            includeLLM: getById('enableLLM')?.checked ?? true,
-            customPrompt: getById('customValidationPrompt')?.value?.trim() || '',
+            checkMarkers: getById('checkMarkers', HTMLInputElement)?.checked ?? true,
+            checkStats: getById('checkStats', HTMLInputElement)?.checked ?? true,
+            checkArtifacts: getById('checkArtifacts', HTMLInputElement)?.checked ?? true,
+            includeLLM: getById('enableLLM', HTMLInputElement)?.checked ?? true,
+            customPrompt: getById('customValidationPrompt', HTMLTextAreaElement)?.value?.trim() || '',
             // Forward document context + project transcription rules into LLM Review / postprocessing prompts.
             contextDescription: [contextManager.buildPromptContext(), appState.data.transcriptionRulesMarkdown || ''].filter(Boolean).join('\n\n')
         };
 
         // Include stage toggles when pipeline is active
         if (FEATURE_FLAGS.postprocessPipelineV1) {
-            options.runStage2 = getById('enableStage2')?.checked ?? true;
-            options.runStage3 = getById('enableStage3')?.checked ?? true;
+            options.runStage2 = getById('enableStage2', HTMLInputElement)?.checked ?? true;
+            options.runStage3 = getById('enableStage3', HTMLInputElement)?.checked ?? true;
         }
 
         return options;
@@ -341,7 +347,7 @@ class ValidationPanel {
      */
     getSelectedPageMode() {
         const selected = document.querySelector('input[name="validatePageSelection"]:checked');
-        return selected?.value || 'current';
+        return selected instanceof HTMLInputElement ? selected.value : 'current';
     }
 
     /**
@@ -407,7 +413,7 @@ class ValidationPanel {
      * Restore custom prompt into textarea from state or localStorage
      */
     restoreCustomPrompt() {
-        const textarea = getById('customValidationPrompt');
+        const textarea = getById('customValidationPrompt', HTMLTextAreaElement);
         if (!textarea) return;
 
         const state = appState.getState();
@@ -444,9 +450,8 @@ class ValidationPanel {
 
     /**
      * Run validation on current transcription
-     * @param {boolean} llmOnly - Only run LLM validation (skip rules)
      */
-    async runValidation(_llmOnly = false) {
+    async runValidation() {
         if (this.isValidating) return;
 
         const state = appState.getState();
@@ -623,6 +628,9 @@ class ValidationPanel {
 
                 // Run validation with options
                 const validationResult = await validationEngine.validate(text, segments, options);
+                if (validationResult.llmJudge?.error) {
+                    throw Object.assign(new Error(validationResult.llmJudge.error), { type: validationResult.llmJudge.errorType });
+                }
                 const validationWithPrompt = {
                     ...validationResult,
                     customPrompt: options.customPrompt || ''
@@ -714,17 +722,10 @@ class ValidationPanel {
         const btnText = this.validateBtn.querySelector('.btn-text');
         const btnSpinner = this.validateBtn.querySelector('.btn-spinner');
 
-        if (loading) {
-            this.validateBtn.disabled = true;
-            this.validateBtn.classList.add('loading');
-            if (btnText) btnText.hidden = true;
-            if (btnSpinner) btnSpinner.hidden = false;
-        } else {
-            this.validateBtn.disabled = false;
-            this.validateBtn.classList.remove('loading');
-            if (btnText) btnText.hidden = false;
-            if (btnSpinner) btnSpinner.hidden = true;
-        }
+        this.validateBtn.disabled = loading;
+        this.validateBtn.classList.toggle('loading', loading);
+        if (btnText instanceof HTMLElement) btnText.hidden = loading;
+        if (btnSpinner instanceof HTMLElement) btnSpinner.hidden = !loading;
     }
 
     /**
@@ -894,7 +895,7 @@ class ValidationPanel {
 
         // Add issues with type badges
         if (llmResult.issues && llmResult.issues.length > 0) {
-            const applicableCount = llmResult.issues.filter(issue => !!(issue?.suggestion || '').trim()).length;
+            const applicableCount = llmResult.issues.filter(hasCorrection).length;
             if (applicableCount > 1) {
                 html += `
                     <div class="llm-issues-toolbar">
@@ -945,7 +946,7 @@ class ValidationPanel {
         const issueClass = applyState?.status ? ` ${applyState.status}` : '';
         const sourceText = issue.text || '';
         const suggestion = issue.suggestion || '';
-        const hasSuggestion = suggestion.trim().length > 0;
+        const hasSuggestion = hasCorrection(issue);
         const isMultilineSuggestion = suggestion.includes('\n');
 
         // Build issue HTML
@@ -1047,7 +1048,7 @@ class ValidationPanel {
                 e.preventDefault();
                 e.stopPropagation();
 
-                const issueIndex = Number.parseInt(btn.dataset.issueIndex, 10);
+                const issueIndex = Number.parseInt(btn.getAttribute('data-issue-index'), 10);
                 this.applyIssueCorrection(issueIndex);
             });
         });
@@ -1067,7 +1068,7 @@ class ValidationPanel {
      * @param {number} issueIndex
      * @param {object} [options]
      * @param {boolean} [options.silent=false]
-     * @returns {{status: 'applied'|'ambiguous'|'failed', message: string}}
+     * @returns {ReturnType<typeof applySuggestionAtLine>}
      */
     applyIssueCorrection(issueIndex, options = {}) {
         const { silent = false } = options;
@@ -1075,7 +1076,7 @@ class ValidationPanel {
         const issueElement = this.panel?.querySelector(`.validation-issue[data-issue-index="${issueIndex}"]`);
 
         if (!issue) {
-            const result = { status: 'failed', message: 'Issue not found.' };
+            const result = { status: /** @type {const} */ ('failed'), message: 'Issue not found.' };
             this.updateIssueApplyState(issueIndex, result, issueElement);
             if (!silent) dialogManager.showToast(result.message, 'error');
             return result;
@@ -1083,13 +1084,13 @@ class ValidationPanel {
 
         const suggestion = (issue.suggestion || '').trim();
         if (!suggestion) {
-            const result = { status: 'failed', message: 'No suggestion available for this issue.' };
+            const result = { status: /** @type {const} */ ('failed'), message: 'No suggestion available for this issue.' };
             this.updateIssueApplyState(issueIndex, result, issueElement);
             if (!silent) dialogManager.showToast(result.message, 'warning');
             return result;
         }
         if (suggestion.includes('\n')) {
-            const result = { status: 'failed', message: t('dynamic.multilineSuggestion') };
+            const result = { status: /** @type {const} */ ('failed'), message: t('dynamic.multilineSuggestion') };
             this.updateIssueApplyState(issueIndex, result, issueElement);
             if (!silent) dialogManager.showToast(result.message, 'warning');
             return result;
@@ -1136,7 +1137,7 @@ class ValidationPanel {
         // Apply from bottom to top to reduce line-shift side effects.
         const sortedTargets = issues
             .map((issue, index) => ({ issue, index }))
-            .filter(({ issue }) => !!(issue?.suggestion || '').trim())
+            .filter(({ issue }) => hasCorrection(issue))
             .sort((a, b) => {
                 const aLine = Number.isFinite(Number(a.issue?.line)) ? Number(a.issue.line) : 0;
                 const bLine = Number.isFinite(Number(b.issue?.line)) ? Number(b.issue.line) : 0;
@@ -1174,7 +1175,7 @@ class ValidationPanel {
      * Store and render apply status on an issue item.
      * @param {number} issueIndex
      * @param {{status:string, message:string}} result
-     * @param {HTMLElement|null} issueElement
+     * @param {Element|null} issueElement
      */
     updateIssueApplyState(issueIndex, result, issueElement) {
         this.llmIssueApplyState.set(issueIndex, result);
@@ -1190,7 +1191,7 @@ class ValidationPanel {
         }
 
         const applyBtn = issueElement.querySelector('.issue-apply-btn');
-        if (applyBtn) {
+        if (applyBtn instanceof HTMLButtonElement) {
             applyBtn.disabled = result.status === 'applied';
         }
     }
@@ -1203,10 +1204,11 @@ class ValidationPanel {
         // Select card, item, and issue elements with data-line attribute
         const selector = '.validation-card[data-line], .validation-item[data-line], .validation-issue[data-line]';
         selectAll(selector, this.panel).forEach(element => {
+            if (!(element instanceof HTMLElement)) return;
             element.style.cursor = 'pointer';
             element.addEventListener('click', (e) => {
                 // Don't navigate if clicking on details toggle
-                if (e.target.classList.contains('details-toggle')) return;
+                if (!(e.target instanceof Element) || e.target.classList.contains('details-toggle')) return;
                 if (e.target.closest('.issue-actions')) return;
                 if (e.target.closest('.llm-issues-toolbar')) return;
 

@@ -1,9 +1,8 @@
 /**
  * Map each new line to the old line it continues, or -1 if it has no predecessor.
- * Identical lines are anchored by a longest common subsequence. Between two anchors,
- * an equal number of old and new lines counts as in-place edits (a corrected line keeps
- * its geometry); an unequal number means lines were inserted or deleted there, and the
- * new lines get -1 so geometry is never shifted onto a different line.
+ * Treat equal line counts as edits in place. Otherwise anchor identical lines by
+ * a longest common subsequence and pair equal-length gaps by position. New
+ * lines in unequal gaps get no geometry.
  * @param {string[]} oldLines
  * @param {string[]} newLines
  * @returns {number[]} Old index per new index
@@ -11,6 +10,9 @@
 export function alignLines(oldLines, newLines) {
   const n = oldLines.length;
   const m = newLines.length;
+  // Anchoring duplicate readings by text can steal a neighbour's polygon.
+  if (n === m) return newLines.map((_, index) => index);
+
   const lcs = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
   for (let i = n - 1; i >= 0; i--) {
     for (let j = m - 1; j >= 0; j--) {
@@ -48,16 +50,19 @@ export function alignLines(oldLines, newLines) {
   return origin;
 }
 
+/** @typedef {{type: 'same'|'modified'|'added'|'deleted', oldText: string, newText: string, line: number}} DiffRow */
+
 /**
  * Line diff for display: aligned rows of unchanged, modified, added and deleted
  * lines. Built on alignLines, so one inserted line does not mark every later
  * line as changed, as a position-by-position comparison did.
  * @param {string[]} oldLines
  * @param {string[]} newLines
- * @returns {{type: 'same'|'modified'|'added'|'deleted', oldText: string, newText: string, line: number}[]}
+ * @returns {DiffRow[]}
  */
 export function diffLines(oldLines, newLines) {
   const origin = alignLines(oldLines, newLines);
+  /** @type {DiffRow[]} */
   const rows = [];
   let next = 0;
   newLines.forEach((newText, j) => {

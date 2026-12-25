@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => {
     const initialized = page.waitForEvent('console', msg => msg.text() === 'coOCR/HTR: Initialized');
     await page.goto('/');
     await initialized;
-    const xml = readFileSync('samples/wecker/0010_p010.xml', 'utf8');
+    const xml = readFileSync('../data/ocr-examples/1617-wecker-antidotiarum-001-150_pdf/page/0010_p010.xml', 'utf8');
     await page.evaluate(async xml => {
         const { appState } = await import('/js/state.js');
         const { importPageXML } = await import('/js/services/parsers/page-xml.js');

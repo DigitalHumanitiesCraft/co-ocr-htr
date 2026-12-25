@@ -21,9 +21,18 @@ describe('ZIP export of all pages', () => {
   const exportTexts = async () => {
     const result = await service.exportAllPagesZip('txt');
     const zip = await window.JSZip.loadAsync(archive);
-    const files = Object.values(zip.files).filter(f => !f.dir && !f.name.endsWith('manifest.json'));
-    const texts = await Promise.all(files.map(async f => [f.name.split('/').pop(), (await f.async('string')).trim()]));
-    return { result, texts: Object.fromEntries(texts) };
+    const entries = Object.values(zip.files).filter(f => !f.dir);
+    const manifestFile = entries.find(f => f.name.endsWith('/manifest.json'));
+    const manifest = JSON.parse(await manifestFile.async('string'));
+    const files = entries.filter(f => f !== manifestFile);
+    const texts = await Promise.all(files.map(async f => {
+      const content = await f.async('string');
+      expect(content[0]).toBe('\uFEFF');
+      return [f.name.split('/').pop(), content.slice(1)];
+    }));
+    expect(manifest.exportedPages).toBe(files.length);
+    expect(manifest.files.map(entry => entry.filename)).toEqual(texts.map(([name]) => name));
+    return { result, texts: Object.fromEntries(texts), manifest };
   };
 
   const loadPages = (filenames) => {
@@ -48,6 +57,22 @@ describe('ZIP export of all pages', () => {
     const { result, texts } = await exportTexts();
     expect(texts).toEqual({ 'a.txt': 'text of page 1', 'b.txt': 'typed just now', 'c.txt': 'text of page 3' });
     expect(result.pageCount).toBe(3);
+  });
+
+  it('preserves whitespace and identifies each exported source page when another is blank', async () => {
+    loadPages(['a.jpg', 'b.jpg', 'c.jpg']);
+    appState.goToPage(1);
+    appState.setTranscription({ raw: '' });
+    appState.goToPage(2);
+    const reading = '  SEED LEDGER  \n\n';
+    appState.setTranscriptionRaw(reading, { syncSegments: true });
+    const { manifest, texts } = await exportTexts();
+    expect(texts).toEqual({ 'a.txt': 'text of page 1', 'c.txt': reading });
+    expect(manifest.pageCount).toBe(3);
+    expect(manifest.files).toEqual([
+      { pageNumber: 1, filename: 'a.txt' },
+      { pageNumber: 3, filename: 'c.txt' }
+    ]);
   });
 
   it('keeps pages whose names coincide, as IIIF labels do', async () => {

@@ -8,6 +8,7 @@
 import { appState } from '../state.js';
 import { dialogManager } from './dialogs.js';
 import { t } from '../services/i18n.js';
+import { importPageXML } from '../services/parsers/page-xml.js';
 import { metsXMLParser } from '../services/parsers/mets-xml.js';
 import { getById, select, hide } from '../utils/dom.js';
 import { MAX_FILE_SIZE, MAX_FILE_SIZE_MB } from '../utils/constants.js';
@@ -46,8 +47,11 @@ class UploadManager {
      */
     createFileInput() {
         // Check if already exists
-        this.fileInput = getById('fileInput');
-        if (this.fileInput) return;
+        const existing = getById('fileInput');
+        if (existing instanceof HTMLInputElement) {
+            this.fileInput = existing;
+            return;
+        }
 
         this.fileInput = document.createElement('input');
         this.fileInput.type = 'file';
@@ -62,13 +66,13 @@ class UploadManager {
      */
     bindEvents() {
         // File input change
-        this.fileInput.addEventListener('change', (e) => {
-            const file = e.target.files?.[0];
+        this.fileInput.addEventListener('change', () => {
+            const file = this.fileInput.files?.[0];
             if (file) {
                 this.handleFile(file);
             }
             // Reset input so same file can be selected again
-            e.target.value = '';
+            this.fileInput.value = '';
         });
 
         // Upload button click is now handled by main.js (dropdown menu)
@@ -92,7 +96,7 @@ class UploadManager {
         this.dropZone = select('.panel-content');
         this.emptyState = getById('viewerEmptyState');
 
-        if (!this.dropZone) {
+        if (!(this.dropZone instanceof HTMLElement)) {
             console.warn('Drop zone element not found');
             return;
         }
@@ -115,26 +119,18 @@ class UploadManager {
             }, false);
         });
 
-        ['dragleave', 'drop'].forEach(eventName => {
-            this.dropZone.addEventListener(eventName, (e) => {
-                // Only hide if we're leaving the drop zone entirely
-                if (eventName === 'dragleave') {
-                    const rect = this.dropZone.getBoundingClientRect();
-                    const x = e.clientX;
-                    const y = e.clientY;
-                    if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) {
-                        this.isDragging = false;
-                        this.hideDropFeedback();
-                    }
-                } else {
-                    this.isDragging = false;
-                    this.hideDropFeedback();
-                }
-            }, false);
+        this.dropZone.addEventListener('dragleave', (e) => {
+            const rect = this.dropZone.getBoundingClientRect();
+            const { clientX: x, clientY: y } = e;
+            if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) {
+                this.isDragging = false;
+                this.hideDropFeedback();
+            }
         });
 
-        // Handle drop
         this.dropZone.addEventListener('drop', (e) => {
+            this.isDragging = false;
+            this.hideDropFeedback();
             const file = e.dataTransfer?.files?.[0];
             if (file) {
                 this.handleFile(file);
@@ -307,6 +303,7 @@ class UploadManager {
 
             reader.onload = (e) => {
                 const dataUrl = e.target.result;
+                if (typeof dataUrl !== 'string') return reject(new Error(t('dynamic.failedReadFile')));
 
                 // Get image dimensions
                 const img = new Image();
@@ -345,7 +342,6 @@ class UploadManager {
      */
     hideDemoIndicator() {
         hide('demoIndicator');
-        appState.isDemo = false;
     }
 
     /**
@@ -358,6 +354,7 @@ class UploadManager {
 
             reader.onload = async (e) => {
                 const xmlString = e.target.result;
+                if (typeof xmlString !== 'string') return reject(new Error(t('dynamic.failedReadXML')));
 
                 try {
                     // Check if it's a METS-XML file
@@ -369,15 +366,17 @@ class UploadManager {
 
                     // Check if it's a PAGE-XML file
                     if (xmlString.includes('PcGts') || xmlString.includes('page/2019')) {
-                        // Dispatch event for PAGE-XML parser to handle
-                        const event = new CustomEvent('pageXMLLoaded', {
-                            detail: { filename: file.name, content: xmlString }
-                        });
-                        document.dispatchEvent(event);
-
-                        // Hide demo indicator when user uploads their own file.
-                        // The PAGE-XML import reports success or failure itself.
-                        this.hideDemoIndicator();
+                        if (importPageXML(xmlString, file.name)) {
+                            this.hideDemoIndicator();
+                            // Without a project the editor cannot save standalone XML.
+                            if (!appState.data.project.id) {
+                                try {
+                                    await appState.ensureProject(file.name);
+                                } catch (error) {
+                                    dialogManager.showToast(t('toast.autoSaveFailed', { message: error.message }), 'error');
+                                }
+                            }
+                        }
                         resolve();
                         return;
                     }

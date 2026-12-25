@@ -9,6 +9,7 @@ const EN_DICT = {
     app: { title: 'coOCR/HTR Workbench' },
     editor: {
         transcribe: 'Transcribe',
+        englishOnly: 'Line number',
         hint: 'Click "Transcribe" to process the document with AI.'
     },
     toast: {
@@ -36,20 +37,10 @@ const DE_DICT = {
 };
 
 // Mock fetch
-global.fetch = vi.fn((url) => {
-    if (url.includes('en.json')) {
-        return Promise.resolve({
-            ok: true,
-            json: () => Promise.resolve(JSON.parse(JSON.stringify(EN_DICT)))
-        });
-    }
-    if (url.includes('de.json')) {
-        return Promise.resolve({
-            ok: true,
-            json: () => Promise.resolve(JSON.parse(JSON.stringify(DE_DICT)))
-        });
-    }
-    return Promise.resolve({ ok: false, status: 404 });
+global.fetch = vi.fn(async url => {
+    if (String(url).includes('en.json')) return Response.json(EN_DICT);
+    if (String(url).includes('de.json')) return Response.json(DE_DICT);
+    return new Response(null, { status: 404 });
 });
 
 // Mock localStorage
@@ -191,10 +182,7 @@ describe('I18nService', () => {
     describe('Fallback', () => {
         it('should fall back to EN for missing DE keys', async () => {
             await i18n.init('de');
-            // 'editor.hint' exists in both, test with a key only in EN
-            const result = i18n.t('editor.hint');
-            // Should use DE version since it exists
-            expect(result).toBe('Klicken Sie auf "Transkribieren", um das Dokument mit KI zu verarbeiten.');
+            expect(i18n.t('editor.englishOnly')).toBe('Line number');
         });
 
         it('should fall back to key string when not in any dictionary', async () => {
@@ -223,13 +211,13 @@ describe('I18nService', () => {
             i18n.translateDOM();
             const el = document.querySelector('[data-i18n-title]');
             // editor.transcribeTitle is not in our test dict, so falls back to key
-            expect(el.title).toBe('editor.transcribeTitle');
+            expect(el.getAttribute('title')).toBe('editor.transcribeTitle');
         });
 
         it('should translate placeholder via data-i18n-placeholder', () => {
             i18n.translateDOM();
             const el = document.querySelector('[data-i18n-placeholder]');
-            expect(el.placeholder).toBe('Click "Transcribe" to process the document with AI.');
+            expect(el.getAttribute('placeholder')).toBe('Click "Transcribe" to process the document with AI.');
         });
 
         it('should update DOM on language switch', async () => {

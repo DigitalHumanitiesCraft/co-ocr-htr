@@ -15,7 +15,7 @@ test('rules dialog opens a project with legacy fields and keeps only transcripti
     await initialized;
 
     await page.evaluate(async () => {
-        const { storage } = await import('./js/services/storage.js');
+        const { storage } = await import('/js/services/storage.js');
         await storage.createProject({
             id: 'legacy-rules', name: 'Legacy rules', createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(), pageCount: 1,
@@ -40,8 +40,25 @@ test('rules dialog opens a project with legacy fields and keeps only transcripti
     // The save is asynchronous; the dialog closes once it is written
     await expect(md).toHaveCount(0);
     const rules = await page.evaluate(async () => {
-        const { storage } = await import('./js/services/storage.js');
+        const { storage } = await import('/js/services/storage.js');
         return (await storage.getProject('legacy-rules')).rules;
     });
     expect(rules).toEqual({ transcription: { markdown: '## Script\nKurrent' } });
+});
+
+test('deleting the active project leaves the editor ready for a new one', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('[data-action="load-demo"]').click();
+    const text = page.locator('#transcriptionText');
+    await expect(text).toHaveValue(/^SEFD LEDGER/);
+    await text.fill('Discard this project');
+    await page.locator('#btnProjects').click();
+    await page.locator('.project-delete-btn').click();
+    await page.locator('[data-action="confirm"]').click();
+    await expect(page.locator('#emptyLoadDemo')).toBeVisible();
+    await expect(page.locator('#btnExport')).toBeDisabled();
+    await page.locator('#emptyLoadDemo').click();
+    await page.locator('[data-sample-id="seed-ledger"]').click();
+    await expect(text).toHaveValue(/^SEFD LEDGER/);
+    await expect(page.locator('.toast-error')).toHaveCount(0);
 });

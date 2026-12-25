@@ -11,7 +11,7 @@
  * - Returns a merged llmJudge shape compatible with existing UI
  */
 
-import { llmService, buildPaleographicReviewPrompt, buildPhilologicalReviewPrompt } from './llm.js';
+import { llmService, combineSignals, buildPaleographicReviewPrompt, buildPhilologicalReviewPrompt } from './llm.js';
 import {
   POSTPROCESS_CALL_TIMEOUT_MS,
   POSTPROCESS_PAGE_BUDGET_MS,
@@ -99,7 +99,7 @@ export async function runPostprocessing(text, options = {}) {
     runStage2 = true,
     runStage3 = true,
     maxCalls = MAX_POSTPROCESS_CALLS,
-    signal = null
+    signal = llmService.cancelSignal
   } = options;
 
   const pageStart = Date.now();
@@ -110,10 +110,13 @@ export async function runPostprocessing(text, options = {}) {
   let stage3Result = null;
   let stage2Error = null;
   let stage3Error = null;
+  /** @typedef {{status:string, reason?:string, duration?:number}} StageMeta */
+  /** @type {StageMeta} */
   let stage2Meta = {
     status: 'skipped',
     reason: runStage2 ? 'not_run' : 'disabled'
   };
+  /** @type {StageMeta} */
   let stage3Meta = {
     status: 'skipped',
     reason: runStage3 ? 'not_run' : 'disabled'
@@ -136,6 +139,7 @@ export async function runPostprocessing(text, options = {}) {
         stage2Meta = { status: 'success', duration: Date.now() - stageStart };
         console.log(`[Postprocess] Stage 2 OK: ${stage2Result.issues?.length || 0} issues`);
       } catch (error) {
+        if (isCancelled(error, signal)) throw error;
         stage2Error = error;
         stage2Meta = { status: 'error', duration: Date.now() - stageStart, reason: error.message };
         console.warn(`[Postprocess] Stage 2 FAILED: ${error.message}`);
@@ -161,6 +165,7 @@ export async function runPostprocessing(text, options = {}) {
         stage3Meta = { status: 'success', duration: Date.now() - stageStart };
         console.log(`[Postprocess] Stage 3 OK: ${stage3Result.issues?.length || 0} issues`);
       } catch (error) {
+        if (isCancelled(error, signal)) throw error;
         stage3Error = error;
         stage3Meta = { status: 'error', duration: Date.now() - stageStart, reason: error.message };
         console.warn(`[Postprocess] Stage 3 FAILED: ${error.message}`);
@@ -241,12 +246,12 @@ async function callWithGuardrails(prompt, signal, pageStart, callBudget) {
         throw lastError || new Error('Post-processing max calls reached');
       }
 
-      // Use the LLM service's validate method with custom prompt
-      // The prompt already contains the text, so we pass a dummy text and override via customPrompt
-      const result = await Promise.race([
-        llmService.validate('', { customPrompt: prompt }),
-        timeoutPromise(POSTPROCESS_CALL_TIMEOUT_MS)
-      ]);
+      // Abort the actual provider request when its budget runs out.
+      const remaining = POSTPROCESS_PAGE_BUDGET_MS - (Date.now() - pageStart);
+      const timeout = AbortSignal.timeout(Math.max(0, Math.min(remaining, POSTPROCESS_CALL_TIMEOUT_MS)));
+      const requestSignal = signal ? combineSignals([signal, timeout]) : timeout;
+      const result = await llmService.validate('', { customPrompt: prompt, signal: requestSignal });
+      signal?.throwIfAborted();
 
       if (result?.parseError) {
         throw new Error('Review response was not valid JSON');
@@ -256,7 +261,7 @@ async function callWithGuardrails(prompt, signal, pageStart, callBudget) {
       lastError = error;
 
       // Don't retry on non-retryable errors
-      if (isNonRetryable(error)) {
+      if (isCancelled(error, signal) || isNonRetryable(error)) {
         throw error;
       }
 
@@ -285,9 +290,7 @@ async function callWithGuardrails(prompt, signal, pageStart, callBudget) {
  * Check if page time budget is still available and signal is not aborted.
  */
 function checkBudget(pageStart, signal) {
-  if (signal?.aborted) {
-    throw new Error('Post-processing aborted');
-  }
+  signal?.throwIfAborted();
   const elapsed = Date.now() - pageStart;
   if (elapsed >= POSTPROCESS_PAGE_BUDGET_MS) {
     throw new Error(`Page budget exhausted (${elapsed}ms >= ${POSTPROCESS_PAGE_BUDGET_MS}ms)`);
@@ -304,13 +307,8 @@ function consumeCallBudget(callBudget) {
   return true;
 }
 
-/**
- * Create a promise that rejects after a timeout.
- */
-function timeoutPromise(ms) {
-  return new Promise((_, reject) => {
-    setTimeout(() => reject(new Error(`Post-processing call timed out after ${ms}ms`)), ms);
-  });
+function isCancelled(error, signal) {
+  return signal?.aborted || error.name === 'AbortError' || error.type === 'cancelled';
 }
 
 /**

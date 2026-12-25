@@ -36,7 +36,7 @@ describe('showToast default duration', () => {
     dialogManager.showToast('Fertig', 'success');
     vi.advanceTimersByTime(5000);
 
-    const removedTypes = removed.mock.calls.map(([el]) => el.classList.contains('toast-error') ? 'error' : 'other');
+    const removedTypes = removed.mock.calls.map(([el]) => el instanceof HTMLElement && el.classList.contains('toast-error') ? 'error' : 'other');
     expect(removedTypes).toEqual(['other']);
   });
 });

@@ -35,8 +35,8 @@ describe('loadMultiPageSample', () => {
     vi.spyOn(samplesService, 'getImageDimensions').mockResolvedValue({ width: 1000, height: 1000 });
     globalThis.fetch = vi.fn(async (url) => {
       const match = String(url).match(/p(\d)\.xml$/);
-      if (match) return { ok: true, text: async () => pageXml(`Text of page ${match[1]}`) };
-      return { ok: true, blob: async () => new Blob(['img']) };
+      if (match) return new Response(pageXml(`Text of page ${match[1]}`));
+      return new Response('img');
     });
   });
 
@@ -49,6 +49,8 @@ describe('loadMultiPageSample', () => {
 
     expect(appState.getState().transcription.raw).toBe('Text of page 1');
 
+    appState.goToPage(1);
+    expect(appState.getState().transcription.raw).toBe('Text of page 2');
     appState.goToPage(2);
     expect(appState.getState().transcription.raw).toBe('Text of page 3');
     expect(appState.getState().regions).toHaveLength(1);

@@ -152,7 +152,7 @@ class MetsXMLParser {
             let imageFile = null;
             let thumbFile = null;
 
-            fptrs.forEach(fptr => {
+            for (const fptr of fptrs) {
                 const fileId = fptr.getAttribute('FILEID');
                 const file = files[fileId];
                 if (file) {
@@ -162,7 +162,7 @@ class MetsXMLParser {
                         thumbFile = file;
                     }
                 }
-            });
+            }
 
             if (imageFile) {
                 pages.push({

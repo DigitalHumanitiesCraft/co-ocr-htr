@@ -11,21 +11,20 @@ test('config.local.js is not served to the page under test', async ({ page }) =>
     expect(status).toBe(404);
 });
 
-test('requests to LLM providers are aborted', async ({ page }) => {
+test('the fixture intercepts requests outside the application origin', async ({ page }) => {
     await page.goto('/');
-    const outcome = await page.evaluate(() =>
-        fetch('https://generativelanguage.googleapis.com/v1beta/models')
-            .then(() => 'reached', () => 'blocked'));
-    expect(outcome).toBe('blocked');
+    for (const url of ['https://custom-provider.invalid/review', 'http://localhost:11434/api/tags']) {
+        const failed = page.waitForEvent('requestfailed', request => request.url() === url);
+        await page.evaluate(url => fetch(url).catch(() => undefined), url);
+        // A DNS or CORS failure would also reject fetch, but with a different error.
+        expect((await failed).failure().errorText).toMatch(/^net::ERR_BLOCKED_BY_CLIENT\b/);
+    }
 });
 
-test('a first visit supports correction and download without a provider', async ({ page }) => {
+test('a first visit supports correction and download without a provider', async ({ page, baseURL }) => {
     const external = [];
-    await page.route('**/*', route => {
-        const url = new URL(route.request().url());
-        if (url.hostname === 'localhost') return route.continue();
-        external.push(url.hostname);
-        return route.abort();
+    page.on('request', request => {
+        if (new URL(request.url()).origin !== new URL(baseURL).origin) external.push(request.url());
     });
     await page.goto('/');
     await page.locator('[data-action="load-demo"]').press('Enter');
@@ -39,12 +38,12 @@ test('a first visit supports correction and download without a provider', async 
     await page.locator('#downloadExport').click();
     const file = await download;
     expect(await readFile(await file.path(), 'utf8')).toContain('SEED LEDGER');
-    expect(external).toEqual([]);
     await page.reload();
     const status = page.locator('.session-info .has-transcription');
     await expect(status).toBeVisible();
     await expect(status).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(page.locator('.session-info')).toContainText('ledger.png');
+    expect(external).toEqual([]);
 });
 
 test('a missing demo transcription leaves the current edits intact', async ({ page }) => {

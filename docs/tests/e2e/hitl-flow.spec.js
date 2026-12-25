@@ -1,15 +1,7 @@
-/**
- * E2E Tests for the Human-in-the-Loop (HITL) Flow
- *
- * Covers: Validate -> Apply -> Diff -> Undo -> Apply All -> Export
- *
- * Uses the seed-ledger sample (single page with PAGE-XML) to skip
- * LLM transcription, and injects validation results directly into
- * appState to test the UI interaction flows.
- */
+import { readFile } from 'node:fs/promises';
 import { test, expect } from './fixtures.js';
 
-/** Mock validation results injected into appState; the words stand on these lines of the sample */
+// Two corrections and one unchanged reading from the synthetic ledger.
 const MOCK_VALIDATION_RESULTS = {
     rules: [
         { name: 'Line Count', type: 'success', message: '7 lines', lines: [] },
@@ -43,98 +35,23 @@ const MOCK_VALIDATION_RESULTS = {
     },
 };
 
-/**
- * Load the seed-ledger sample and wait for the editor to render.
- * This sample has PAGE-XML, so it populates the editor with text.
- */
 async function loadSampleAndWait(page) {
-    // Without this, the startup dialogs (welcome overlay, restore prompt) race
-    // the sample load and can end up as a modal over the controls under test.
-    await page.addInitScript(() => {
-        localStorage.setItem('coocr:settings', JSON.stringify({ welcome_dismissed: true }));
-    });
-    const initialized = page.waitForEvent('console', msg => msg.text() === 'coOCR/HTR: Initialized');
     await page.goto('/');
-    await initialized;
-
-    // Wait for the app to initialize
-    await page.waitForSelector('#btnUpload');
-
-    // Load the seed-ledger sample via the app's sample loading mechanism
-    await page.evaluate(async () => {
-        // Import the samples service and load directly
-        const { samplesService } = await import('/js/services/samples.js');
-        const { appState } = await import('/js/state.js');
-
-        // Ensure a project exists
-        await appState.ensureProject('E2E Test Project');
-
-        // Load the sample
-        await samplesService.loadSample('seed-ledger');
-    });
-
-    // Wait for editor textarea to appear with content
-    await page.waitForSelector('#transcriptionText');
-    const textContent = await page.inputValue('#transcriptionText');
-    expect(textContent.length).toBeGreaterThan(10);
+    await page.locator('[data-action="load-demo"]').click();
+    await expect(page.locator('#transcriptionText')).toHaveValue(/^SEFD LEDGER[^]*BarIey/, { timeout: 10_000 });
 }
 
-/**
- * Inject mock validation results and wait for the panel to render.
- */
 async function injectValidation(page) {
-    await page.evaluate((results) => {
-        const { appState } = window.__e2eModules || {};
-        if (appState) {
-            appState.setValidationResults(results);
-            return;
-        }
-        // Fallback: import directly
-        import('/js/state.js').then(mod => {
-            mod.appState.setValidationResults(results);
-        });
+    await page.evaluate(async results => {
+        const { appState } = await import('/js/state.js');
+        appState.setValidationResults(results);
     }, MOCK_VALIDATION_RESULTS);
-
-    // Wait for validation issues to render
     await page.waitForSelector('.validation-issue');
 }
-
-// Cache module references for later use within browser context
-async function cacheModules(page) {
-    await page.evaluate(async () => {
-        const stateMod = await import('/js/state.js');
-        window.__e2eModules = { appState: stateMod.appState };
-    });
-}
-
-// --- Tests ---
-
-test.describe('App Loads', () => {
-    test('should load the main page', async ({ page }) => {
-        await page.goto('/');
-        await expect(page).toHaveTitle(/coOCR/);
-        await page.waitForSelector('#btnUpload');
-    });
-});
-
-test.describe('Sample Loading', () => {
-    test('should load seed-ledger sample with transcription', async ({ page }) => {
-        await loadSampleAndWait(page);
-
-        // Verify editor has text content
-        const text = await page.inputValue('#transcriptionText');
-        expect(text.length).toBeGreaterThan(10);
-
-        // Verify Validate button is enabled (transcription present)
-        const validateBtn = page.locator('#btnValidate');
-        await expect(validateBtn).not.toBeDisabled();
-    });
-});
 
 test.describe('HITL Flow: Apply Suggestion', () => {
     test.beforeEach(async ({ page }) => {
         await loadSampleAndWait(page);
-        await cacheModules(page);
         await injectValidation(page);
     });
 
@@ -149,10 +66,11 @@ test.describe('HITL Flow: Apply Suggestion', () => {
         await expect(firstIssue.locator('.issue-suggestion')).toContainText('SEED');
     });
 
-    test('should show Apply button on issues with suggestions', async ({ page }) => {
-        const applyButtons = page.locator('.issue-apply-btn');
-        // All 3 issues have suggestions
-        await expect(applyButtons).toHaveCount(3);
+    test('offers Apply only for readings that change the text', async ({ page }) => {
+        await expect(page.locator('.issue-apply-btn')).toHaveCount(2);
+        const unchanged = page.locator('.validation-issue').filter({ hasText: 'Wheat' });
+        await expect(unchanged).toHaveCount(1);
+        await expect(unchanged.locator('.issue-apply-btn')).toHaveCount(0);
     });
 
     test('should apply a suggestion and update editor text', async ({ page }) => {
@@ -175,7 +93,6 @@ test.describe('HITL Flow: Apply Suggestion', () => {
 test.describe('HITL Flow: Diff View', () => {
     test.beforeEach(async ({ page }) => {
         await loadSampleAndWait(page);
-        await cacheModules(page);
         await injectValidation(page);
     });
 
@@ -202,7 +119,6 @@ test.describe('HITL Flow: Diff View', () => {
 test.describe('HITL Flow: Undo/Redo', () => {
     test.beforeEach(async ({ page }) => {
         await loadSampleAndWait(page);
-        await cacheModules(page);
         await injectValidation(page);
     });
 
@@ -240,49 +156,50 @@ test.describe('HITL Flow: Undo/Redo', () => {
     });
 });
 
-test.describe('HITL Flow: Apply All', () => {
-    test.beforeEach(async ({ page }) => {
-        await loadSampleAndWait(page);
-        await cacheModules(page);
+async function reviewLedger(page, text) {
+    await loadSampleAndWait(page);
+    const requests = [];
+    await page.route('https://generativelanguage.googleapis.com/**', async route => {
+        requests.push(route.request().postData());
+        const response = { candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }] };
+        if (route.request().url().includes('streamGenerateContent')) {
+            await route.fulfill({ contentType: 'text/event-stream', body: 'data: ' + JSON.stringify(response) + '\n\n' });
+        } else {
+            await route.fulfill({ json: response });
+        }
     });
-
-    test('should apply all suggestions with one click', async ({ page }) => {
-        // Inject results with multiple applicable suggestions
-        await page.evaluate((results) => {
-            window.__e2eModules.appState.setValidationResults(results);
-        }, {
-            ...MOCK_VALIDATION_RESULTS,
-            llmJudge: {
-                ...MOCK_VALIDATION_RESULTS.llmJudge,
-                issues: MOCK_VALIDATION_RESULTS.llmJudge.issues.filter(i =>
-                    i.suggestion.trim() !== i.text.trim()
-                ),
-            },
-        });
-
-        await page.waitForSelector('.validation-issue');
-
-        await page.locator('#applyAllLlmIssuesBtn').click();
-        await expect(page.locator('#transcriptionText')).toHaveValue(/SEED[^]*Barley/);
+    await page.evaluate(async () => {
+        const { llmService } = await import('/js/services/llm.js');
+        llmService.setApiKey('gemini', 'test-fake-key');
     });
+    await page.locator('#btnValidate').click();
+    await page.locator('#enableLLM').check();
+    await page.locator('#startValidation').click();
+    return requests;
+}
+
+test('invalid review output leaves the reading and the review step open', async ({ page }) => {
+    await reviewLedger(page, 'unreadable reply');
+    await expect(page.locator('.toast-error')).toBeVisible();
+    await expect(page.locator('.workflow-step[data-step="4"]')).toHaveClass(/active/);
+    await expect(page.locator('#transcriptionText')).toHaveValue(/^SEFD LEDGER/);
+    await expect(page.locator('#btnExport')).toBeEnabled();
 });
 
-test.describe('HITL Flow: Export', () => {
-    test.beforeEach(async ({ page }) => {
-        await loadSampleAndWait(page);
-        await cacheModules(page);
-    });
-
-    test('should enable Export button when transcription exists', async ({ page }) => {
-        const exportBtn = page.locator('#btnExport');
-        await expect(exportBtn).toBeVisible();
-    });
-
-    test('should open export dialog on click', async ({ page }) => {
-        const exportBtn = page.locator('#btnExport');
-        await exportBtn.click();
-
-        const exportDialog = page.locator('#exportDialog');
-        await expect(exportDialog).toBeVisible();
-    });
+test('reviews the ledger and downloads only the applicable corrections', async ({ page }) => {
+    const requests = await reviewLedger(page, JSON.stringify(MOCK_VALIDATION_RESULTS.llmJudge));
+    const editor = page.locator('#transcriptionText');
+    const before = await editor.inputValue();
+    await expect(page.locator('.validation-issue')).toHaveCount(3);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toContain('SEFD LEDGER');
+    await page.locator('#applyAllLlmIssuesBtn').click();
+    const expected = before.replace('SEFD', 'SEED').replace('BarIey', 'Barley');
+    await expect(editor).toHaveValue(expected);
+    await page.locator('#btnExport').click();
+    await page.locator('input[name=exportFormat][value=txt]').check();
+    const download = page.waitForEvent('download');
+    await page.locator('#downloadExport').click();
+    const result = await readFile(await (await download).path(), 'utf8');
+    expect(result.replace(/^\uFEFF/, '')).toBe(expected);
 });

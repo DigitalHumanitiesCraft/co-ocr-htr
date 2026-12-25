@@ -66,9 +66,9 @@
     <!-- Work in Progress Banner -->
     <div class="wip-banner" id="wipBanner">
         <span class="wip-badge">BETA</span>
-        <span class="wip-text">Research preview, not a finished or supported product. Feedback belongs in the <a href="https://github.com/DigitalHumanitiesCraft/co-ocr-htr/issues" target="_blank" rel="noopener" class="wip-method-link">issues of the repository</a>.</span>
+        <span class="wip-text"><span data-i18n="welcome.banner">Research preview. Check results before reuse. Send feedback through the</span> <a href="https://github.com/DigitalHumanitiesCraft/co-ocr-htr/issues" target="_blank" rel="noopener" class="wip-method-link" data-i18n="welcome.noticeLink">issues of the repository</a>.</span>
         <a href="https://github.com/DigitalHumanitiesCraft/co-ocr-htr" target="_blank" rel="noopener" class="wip-link">GitHub</a>
-        <button class="wip-close" onclick="document.getElementById('wipBanner').hidden = true" aria-label="Close banner">
+        <button class="wip-close" onclick="document.getElementById('wipBanner').hidden = true" data-i18n-aria="welcome.closeBanner" aria-label="Close banner">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <line x1="18" y1="6" x2="6" y2="18"></line>
                 <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -650,9 +650,9 @@
                     <label for="llmModel" data-i18n="dialog.llmConfig.model">Model</label>
                     <div class="input-with-custom">
                         <select id="llmModel">
-                            <optgroup label="Gemini (recommended)">
-                                <option value="gemini-3-flash-preview" data-provider="gemini">Gemini 3 Flash - fast, cost-effective</option>
-                                <option value="gemini-3-pro-preview" data-provider="gemini">Gemini 3 Pro - best quality</option>
+                            <optgroup label="Gemini">
+                                <option value="gemini-3-flash-preview" data-provider="gemini">Gemini 3 Flash</option>
+                                <option value="gemini-3-pro-preview" data-provider="gemini">Gemini 3 Pro</option>
                             </optgroup>
                             <optgroup label="Mistral">
                                 <option value="mistral-ocr-latest" data-provider="mistral">Mistral OCR - specialized OCR</option>

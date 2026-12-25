@@ -15,16 +15,14 @@ test('settings dialog has no controls without effect and saving clears their sto
     await page.goto('/');
     await initialized;
 
-    await page.evaluate(() => document.getElementById('settingsDialog').showModal());
+    await page.locator('[data-i18n-title="header.settings"]').click();
+    await expect(page.locator('#settingsDialog')).toBeVisible();
     for (const id of ['settingShowLineNumbers', 'settingHighlightUncertain', 'settingAutoValidate', 'settingDefaultPerspective']) {
         await expect(page.locator(`#${id}`)).toHaveCount(0);
     }
 
-    const stored = await page.evaluate(async () => {
-        const { dialogManager } = await import('./js/components/dialogs.js');
-        dialogManager.saveSettings();
-        return JSON.parse(localStorage.getItem('coocr:settings'));
-    });
+    await page.locator('#saveSettings').click();
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('coocr:settings')));
     expect(stored).not.toHaveProperty('showLineNumbers');
     expect(stored).not.toHaveProperty('defaultPerspective');
 });

@@ -8,17 +8,21 @@
 
 /**
  * Safely select a single element by ID
+ * @template {HTMLElement} [T=HTMLElement]
  * @param {string} id - Element ID (without #)
- * @returns {HTMLElement|null}
+ * @param {new () => T} [type]
+ * @returns {T|null}
  */
-export function getById(id) {
-    return document.getElementById(id);
+export function getById(id, type) {
+    const element = document.getElementById(id);
+    if (type && !(element instanceof type)) return null;
+    return /** @type {T|null} */ (element);
 }
 
 /**
  * Safely select a single element by CSS selector
  * @param {string} selector - CSS selector
- * @param {Element} [parent=document] - Parent element to search within
+ * @param {ParentNode} [parent=document] - Parent element to search within
  * @returns {Element|null}
  */
 export function select(selector, parent = document) {
@@ -28,7 +32,7 @@ export function select(selector, parent = document) {
 /**
  * Select all elements matching a CSS selector
  * @param {string} selector - CSS selector
- * @param {Element} [parent=document] - Parent element to search within
+ * @param {ParentNode} [parent=document] - Parent element to search within
  * @returns {NodeListOf<Element>}
  */
 export function selectAll(selector, parent = document) {

@@ -1,7 +1,4 @@
-/**
- * GitHub Pages serves docs/ as it is. Project knowledge (knowledge/, journal,
- * plans) must not be served; readers find it in the repository on GitHub.
- */
+// Check the source tree separately from the Jekyll output checked in CI.
 
 import { describe, it, expect } from 'vitest';
 import { readdirSync } from 'node:fs';
@@ -17,8 +14,8 @@ function servedFiles(dir, prefix = '') {
   });
 }
 
-describe('published site', () => {
-  it('should serve no Markdown knowledge documents', () => {
+describe('application source', () => {
+  it('keeps Markdown knowledge documents outside the web root', () => {
     // Vitest runs from docs/
     const markdown = servedFiles(process.cwd()).filter(file => file.endsWith('.md'));
     expect(markdown).toEqual([]);

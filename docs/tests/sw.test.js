@@ -69,7 +69,11 @@ describe('service worker fetch', () => {
     expect(assets).toContain('./js/services/i18n.js');
     expect(assets).toContain('./i18n/de.json');
     expect(assets).toContain('./i18n/en.json');
-    expect(assets).not.toContain('./js/ui.js');
+    const catalogue = JSON.parse(readFileSync('samples/index.json', 'utf8'));
+    for (const { image, pageXml } of catalogue.samples) {
+      expect(assets).toContain('./samples/' + image);
+      expect(assets).toContain('./samples/' + pageXml);
+    }
     for (const rel of assets) {
       if (rel === './') continue;
       expect(existsSync(join(process.cwd(), rel)), `missing precache asset ${rel}`).toBe(true);

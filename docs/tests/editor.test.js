@@ -7,12 +7,11 @@ const mockState = {
 };
 
 vi.mock('../js/state.js', () => ({
-  appState: {
-    addEventListener: vi.fn(),
+  appState: Object.assign(new EventTarget(), {
     getState: vi.fn(() => mockState),
     setTranscriptionRaw: vi.fn(),
     setSelection: vi.fn()
-  }
+  })
 }));
 
 // Echo the count so change statistics can be read without dictionaries
@@ -20,6 +19,7 @@ vi.mock('../js/services/i18n.js', () => ({
   t: (key, params) => (params && 'count' in params ? `${params.count} ${key}` : key)
 }));
 
+import { getById } from '../js/utils/dom.js';
 import { appState } from '../js/state.js';
 import { applySuggestionAtLine, initEditor } from '../js/editor.js';
 
@@ -45,7 +45,7 @@ describe('Editor applySuggestionAtLine', () => {
       suggestion: 'secvnda'
     });
 
-    const textarea = document.getElementById('transcriptionText');
+    const textarea = getById('transcriptionText', HTMLTextAreaElement);
     expect(result.status).toBe('applied');
     expect(textarea.value).toBe('prima linea\nsecvnda linea');
     expect(appState.setTranscriptionRaw).toHaveBeenLastCalledWith(
@@ -61,7 +61,7 @@ describe('Editor applySuggestionAtLine', () => {
       suggestion: 'replacement'
     });
 
-    const textarea = document.getElementById('transcriptionText');
+    const textarea = getById('transcriptionText', HTMLTextAreaElement);
     expect(result.status).toBe('ambiguous');
     expect(textarea.value).toBe('prima linea\nsecunda linea');
   });
@@ -73,7 +73,7 @@ describe('Editor applySuggestionAtLine', () => {
       suggestion: 'secvnda'
     });
 
-    const textarea = document.getElementById('transcriptionText');
+    const textarea = getById('transcriptionText', HTMLTextAreaElement);
     expect(result.status).toBe('applied');
     expect(result.line).toBe(2);
     expect(result.message).toContain('Remapped');
@@ -90,7 +90,7 @@ describe('Editor applySuggestionAtLine', () => {
       suggestion: 'secvnda'
     });
 
-    const textarea = document.getElementById('transcriptionText');
+    const textarea = getById('transcriptionText', HTMLTextAreaElement);
     expect(result.status).toBe('applied');
     expect(textarea.value).toBe('prima linea\nsecvnda linea');
   });
@@ -105,17 +105,36 @@ describe('Editor applySuggestionAtLine', () => {
       suggestion: 'secvnda'
     });
 
-    const textarea = document.getElementById('transcriptionText');
+    const textarea = getById('transcriptionText', HTMLTextAreaElement);
     expect(result.status).toBe('ambiguous');
     expect(result.message).toBe('Source text appears in multiple lines. Apply manually.');
     expect(textarea.value).toBe('prima nota\nsecunda linea\nsecunda nota');
   });
 
+  it('keeps the text and undo history when relocation has multiple matches on one line and one on another', () => {
+    mockState.transcription.raw = 'prima\nnota nota\nnota';
+    initEditor();
+
+    const result = applySuggestionAtLine({ line: 1, sourceText: 'nota', suggestion: 'nova' });
+
+    expect(result.status).toBe('ambiguous');
+    expect(getById('transcriptionText', HTMLTextAreaElement).value).toBe(mockState.transcription.raw);
+    expect(getById('btnUndo', HTMLButtonElement).disabled).toBe(true);
+    expect(appState.setTranscriptionRaw).not.toHaveBeenCalled();
+  });
+
+  it('refuses overlapping occurrences even when the source includes punctuation', () => {
+    mockState.transcription.raw = 'a.a.a';
+    initEditor();
+    expect(applySuggestionAtLine({ line: 1, sourceText: 'a.a', suggestion: 'a' }).status).toBe('ambiguous');
+    expect(appState.setTranscriptionRaw).not.toHaveBeenCalled();
+  });
+
   it('updates diff output and supports undo after apply', () => {
-    const diffToggle = document.getElementById('showChanges');
+    const diffToggle = getById('showChanges', HTMLInputElement);
     const btnUndo = document.getElementById('btnUndo');
     const diffDisplay = document.getElementById('diffDisplay');
-    const textarea = document.getElementById('transcriptionText');
+    const textarea = getById('transcriptionText', HTMLTextAreaElement);
 
     diffToggle.checked = true;
     diffToggle.dispatchEvent(new Event('change'));
@@ -138,7 +157,7 @@ describe('Editor applySuggestionAtLine', () => {
   });
 
   it('syncs segments during regular textarea input', () => {
-    const textarea = document.getElementById('transcriptionText');
+    const textarea = getById('transcriptionText', HTMLTextAreaElement);
     textarea.value = 'prima linea\ntertia linea';
     textarea.dispatchEvent(new Event('input'));
 
@@ -167,7 +186,7 @@ describe('Editor undo/redo shortcuts', () => {
   });
 
   it('redoes with Ctrl+Shift+Z, where the browser reports the key as "Z"', () => {
-    const editor = document.getElementById('transcriptionText');
+    const editor = getById('transcriptionText', HTMLTextAreaElement);
     press(editor, { key: 'z' });
     expect(editor.value).toBe('prima linea\nsecunda linea');
 
@@ -181,18 +200,14 @@ describe('Editor undo/redo shortcuts', () => {
     other.dispatchEvent(event);
 
     expect(event.defaultPrevented).toBe(false);
-    expect(document.getElementById('transcriptionText').value).toBe('prima linea\nsecvnda linea');
+    expect(getById('transcriptionText', HTMLTextAreaElement).value).toBe('prima linea\nsecvnda linea');
   });
 
   it('preserves undo history when a new transcription replaces existing text', () => {
-    const completeHandler = appState.addEventListener.mock.calls
-      .find(([eventName]) => eventName === 'transcriptionComplete')?.[1];
-    expect(completeHandler).toBeTypeOf('function');
-
     mockState.transcription.raw = 'nova transcriptio';
-    completeHandler();
+    appState.dispatchEvent(new Event('transcriptionComplete'));
 
-    const editor = document.getElementById('transcriptionText');
+    const editor = getById('transcriptionText', HTMLTextAreaElement);
     expect(editor.value).toBe('nova transcriptio');
 
     press(editor, { key: 'z' });
@@ -213,7 +228,7 @@ describe('Editor change statistics', () => {
   });
 
   it('should count one inserted line as one change, not every following line', () => {
-    const editor = document.getElementById('transcriptionText');
+    const editor = getById('transcriptionText', HTMLTextAreaElement);
     editor.value = 'nova linea\n' + editor.value;
     editor.dispatchEvent(new Event('input', { bubbles: true }));
 
@@ -229,10 +244,10 @@ describe('Editor normalized view', () => {
     document.body.innerHTML = '<div id="editorContent"></div>';
     initEditor();
     document.getElementById('viewNormalized').click();
-    const editor = document.getElementById('transcriptionText');
+    const editor = getById('transcriptionText', HTMLTextAreaElement);
     editor.value = edit(editor.value);
     editor.dispatchEvent(new Event('input', { bubbles: true }));
-    const stored = appState.setTranscriptionRaw.mock.lastCall[0];
+    const stored = vi.mocked(appState.setTranscriptionRaw).mock.lastCall[0];
     document.getElementById('viewStructured').click();
     expect(editor.value).toBe(stored);
     return stored;
@@ -258,9 +273,9 @@ describe('Editor normalized view', () => {
     editNormalized('Item\n  wine', text => text);
     document.getElementById('viewNormalized').click();
     mockState.transcription.raw = 'next page';
-    appState.addEventListener.mock.calls.find(([name]) => name === 'pageChanged')[1]();
+    appState.dispatchEvent(new Event('pageChanged'));
 
-    const editor = document.getElementById('transcriptionText');
+    const editor = getById('transcriptionText', HTMLTextAreaElement);
     expect(document.getElementById('viewStructured').classList.contains('active')).toBe(true);
     editor.value = '    next page';
     editor.dispatchEvent(new Event('input', { bubbles: true }));

@@ -126,12 +126,12 @@ export function initEditor() {
 
     // React to selection changes (from validation clicks or viewer clicks)
     appState.addEventListener('selectionChanged', (e) => {
-        highlightEditorLine(e.detail.line);
+        if (e instanceof CustomEvent) highlightEditorLine(e.detail.line);
     });
 
     // Bind undo/redo buttons
-    const btnUndo = getById('btnUndo');
-    const btnRedo = getById('btnRedo');
+    const btnUndo = getById('btnUndo', HTMLButtonElement);
+    const btnRedo = getById('btnRedo', HTMLButtonElement);
     if (btnUndo) btnUndo.addEventListener('click', undo);
     if (btnRedo) btnRedo.addEventListener('click', redo);
 
@@ -211,10 +211,10 @@ function renderEditor(transcription, { preserveHistory = false } = {}) {
         </div>
     `;
 
-    textarea = getById('transcriptionText');
+    textarea = getById('transcriptionText', HTMLTextAreaElement);
     diffDisplay = getById('diffDisplay');
     lineNumbers = getById('lineNumbers');
-    const showChangesCheckbox = getById('showChanges');
+    const showChangesCheckbox = getById('showChanges', HTMLInputElement);
     const viewStructuredBtn = getById('viewStructured');
     const viewNormalizedBtn = getById('viewNormalized');
 
@@ -363,22 +363,23 @@ export function getEditorText() {
  * Conservative strategy:
  * 1) Exact sourceText match in target line
  * 2) Flexible whitespace-aware match in target line
- * 3) Full-line replacement only if sourceText is missing and line is non-empty
+ * 3) Relocation only for a single occurrence across the document
+ * 4) Full-line replacement only if sourceText is missing and line is non-empty
  *
  * @param {object} params
  * @param {number|string} params.line - 1-based line number
  * @param {string} [params.sourceText] - Text to replace in the target line
  * @param {string} params.suggestion - Suggested replacement text
- * @returns {{status: 'applied' | 'ambiguous' | 'failed', message: string}}
+ * @returns {{status: 'applied' | 'ambiguous' | 'failed', message: string, line?: number}}
  */
-export function applySuggestionAtLine(params = {}) {
+export function applySuggestionAtLine(params) {
     if (!textarea) {
         return { status: 'failed', message: 'Editor is not ready.' };
     }
 
-    const requestedLine = Number.parseInt(params.line, 10);
-    const sourceText = typeof params.sourceText === 'string' ? params.sourceText : '';
-    const suggestion = typeof params.suggestion === 'string' ? params.suggestion : '';
+    const requestedLine = Number(params?.line);
+    const sourceText = typeof params?.sourceText === 'string' ? params.sourceText : '';
+    const suggestion = typeof params?.suggestion === 'string' ? params.suggestion : '';
 
     if (!Number.isInteger(requestedLine) || requestedLine <= 0) {
         return { status: 'failed', message: 'Invalid line number.' };
@@ -399,48 +400,36 @@ export function applySuggestionAtLine(params = {}) {
     let updatedLine = null;
     let remappedLine = null;
 
-    // Strategy 1+2: line-local source-text match
-    const hasSource = sourceText.trim().length > 0;
-    if (hasSource && updatedLine === null) {
-        const localMatch = tryReplaceSourceInLine(targetLine, sourceText, suggestion);
-        if (localMatch.status === 'ambiguous') {
-            return { status: 'ambiguous', message: localMatch.message };
-        }
-        if (localMatch.status === 'applied') {
-            updatedLine = localMatch.updatedLine;
-        }
-    }
-
-    // Strategy 3: document-wide fallback when line number is off but source match is unique.
-    if (hasSource && updatedLine === null) {
-        const candidates = [];
-
-        lines.forEach((candidateLine, idx) => {
-            const match = tryReplaceSourceInLine(candidateLine || '', sourceText, suggestion);
-            if (match.status === 'applied') {
-                candidates.push({ lineIndex: idx, updatedLine: match.updatedLine });
-            }
-        });
-
-        if (candidates.length === 1) {
-            lineIndex = candidates[0].lineIndex;
-            updatedLine = candidates[0].updatedLine;
-            remappedLine = lineIndex + 1;
-        } else if (candidates.length > 1) {
-            return { status: 'ambiguous', message: 'Source text appears in multiple lines. Apply manually.' };
-        }
-    }
-
-    // Strategy 4: full-line fallback (only without source text)
-    if (!hasSource && updatedLine === null) {
+    if (!sourceText.trim()) {
         if (!targetLine.trim()) {
             return { status: 'ambiguous', message: 'Target line is empty.' };
         }
         updatedLine = suggestion;
-    }
-
-    if (updatedLine === null) {
-        return { status: 'ambiguous', message: 'Source text not found in the target line.' };
+    } else {
+        const source = escapeRegExp(sourceText.trim());
+        const flexible = source.replace(/\s+/g, '\\s+');
+        const insensitive = new RegExp(flexible, 'i');
+        const local = tryReplaceSourceInLine(targetLine, [new RegExp(source), new RegExp(flexible), insensitive], suggestion);
+        if (local.status === 'ambiguous') return { status: 'ambiguous', message: local.message };
+        if (local.status === 'applied') {
+            updatedLine = local.updatedLine;
+        } else {
+            // Relocate only when even case and spacing variants identify one occurrence.
+            for (const [idx, line] of lines.entries()) {
+                const match = tryReplaceSourceInLine(line, [insensitive], suggestion);
+                if (match.status === 'not-found') continue;
+                if (match.status === 'ambiguous') return { status: 'ambiguous', message: match.message };
+                if (remappedLine !== null) {
+                    return { status: 'ambiguous', message: 'Source text appears in multiple lines. Apply manually.' };
+                }
+                lineIndex = idx;
+                updatedLine = match.updatedLine;
+                remappedLine = idx + 1;
+            }
+            if (updatedLine === null) {
+                return { status: 'ambiguous', message: 'Source text not found in the target line.' };
+            }
+        }
     }
 
     // No-op guard (avoid noisy history entries)
@@ -461,7 +450,7 @@ export function applySuggestionAtLine(params = {}) {
     updateLineNumbers();
     updateChangeStats();
 
-    const showChangesCheckbox = getById('showChanges');
+    const showChangesCheckbox = getById('showChanges', HTMLInputElement);
     if (showChangesCheckbox?.checked) {
         updateDiffDisplay(isNormalizedView);
     }
@@ -529,7 +518,7 @@ function undo() {
     updateLineNumbers();
 
     // Update diff display if visible
-    const showChangesCheckbox = getById('showChanges');
+    const showChangesCheckbox = getById('showChanges', HTMLInputElement);
     if (showChangesCheckbox?.checked) {
         updateDiffDisplay(isNormalizedView);
     }
@@ -548,15 +537,15 @@ function redo() {
     updateLineNumbers();
 
     // Update diff display if visible
-    const showChangesCheckbox = getById('showChanges');
+    const showChangesCheckbox = getById('showChanges', HTMLInputElement);
     if (showChangesCheckbox?.checked) {
         updateDiffDisplay(isNormalizedView);
     }
 }
 
 function updateUndoRedoButtons() {
-    const btnUndo = getById('btnUndo');
-    const btnRedo = getById('btnRedo');
+    const btnUndo = getById('btnUndo', HTMLButtonElement);
+    const btnRedo = getById('btnRedo', HTMLButtonElement);
 
     if (btnUndo) {
         btnUndo.disabled = history.index <= 0;
@@ -863,75 +852,19 @@ function denormalizeText(normalizedText, originalStructured) {
     }).join('\n');
 }
 
-function normalizeWhitespace(text) {
-    return (text || '').replace(/\s+/g, ' ').trim();
-}
-
 function escapeRegExp(text) {
     return (text || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function countPlainMatches(text, search) {
-    if (!search) return 0;
-    return text.split(search).length - 1;
-}
-
-function countRegexMatches(text, regex) {
-    if (!regex.global) {
-        return regex.test(text) ? 1 : 0;
-    }
-    const matches = text.match(regex);
-    return matches ? matches.length : 0;
-}
-
-function buildFlexibleSourcePattern(sourceText, caseInsensitive = false) {
-    const flags = caseInsensitive ? 'gi' : 'g';
-    return new RegExp(
-        escapeRegExp((sourceText || '').trim()).replace(/\s+/g, '\\s+'),
-        flags
-    );
-}
-
-function tryReplaceSourceInLine(lineText, sourceText, suggestion) {
-    const source = (sourceText || '').trim();
-    if (!source) {
-        return { status: 'not-found' };
-    }
-
-    // 1) Exact case-sensitive substring match
-    if (lineText.includes(source)) {
-        const exactMatchCount = countPlainMatches(lineText, source);
-        if (exactMatchCount !== 1) {
+function tryReplaceSourceInLine(line, patterns, suggestion) {
+    for (const pattern of patterns) {
+        const match = pattern.exec(line);
+        if (!match) continue;
+        // Start one character later to count overlapping occurrences too.
+        if (pattern.test(line.slice(match.index + 1))) {
             return { status: 'ambiguous', message: 'Source text matches multiple times in this line.' };
         }
-        return { status: 'applied', updatedLine: lineText.replace(source, () => suggestion) };
+        return { status: 'applied', updatedLine: line.replace(pattern, () => suggestion) };
     }
-
-    // 2) Flexible whitespace case-sensitive
-    const normalizedSource = normalizeWhitespace(source);
-    const normalizedLine = normalizeWhitespace(lineText);
-    if (normalizedSource && normalizedLine.includes(normalizedSource)) {
-        const flexiblePattern = buildFlexibleSourcePattern(source, false);
-        const matchCount = countRegexMatches(lineText, flexiblePattern);
-        if (matchCount > 1) {
-            return { status: 'ambiguous', message: 'Source text cannot be mapped uniquely in this line.' };
-        }
-        if (matchCount === 1) {
-            return { status: 'applied', updatedLine: lineText.replace(flexiblePattern, () => suggestion) };
-        }
-    }
-
-    // 3) Flexible whitespace case-insensitive
-    if (normalizedSource && normalizedLine.toLowerCase().includes(normalizedSource.toLowerCase())) {
-        const ciPattern = buildFlexibleSourcePattern(source, true);
-        const matchCount = countRegexMatches(lineText, ciPattern);
-        if (matchCount > 1) {
-            return { status: 'ambiguous', message: 'Source text cannot be mapped uniquely in this line.' };
-        }
-        if (matchCount === 1) {
-            return { status: 'applied', updatedLine: lineText.replace(ciPattern, () => suggestion) };
-        }
-    }
-
     return { status: 'not-found' };
 }

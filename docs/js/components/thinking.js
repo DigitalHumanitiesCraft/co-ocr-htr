@@ -54,10 +54,10 @@ class ThinkingPanel {
 
     _bindEvents() {
         // Thinking lifecycle events
-        appState.addEventListener('thinkingStart', (e) => this._onStart(e.detail));
-        appState.addEventListener('thinkingChunk', (e) => this._onChunk(e.detail));
-        appState.addEventListener('thinkingComplete', (e) => this._onComplete(e.detail));
-        appState.addEventListener('thinkingError', (e) => this._onError(e.detail));
+        appState.addEventListener('thinkingStart', (/** @type {CustomEvent} */ e) => this._onStart(e.detail));
+        appState.addEventListener('thinkingChunk', (/** @type {CustomEvent} */ e) => this._onChunk(e.detail));
+        appState.addEventListener('thinkingComplete', (/** @type {CustomEvent} */ e) => this._onComplete(e.detail));
+        appState.addEventListener('thinkingError', (/** @type {CustomEvent} */ e) => this._onError(e.detail));
 
         // Reset on document/page change
         appState.addEventListener('documentLoaded', () => this._reset());

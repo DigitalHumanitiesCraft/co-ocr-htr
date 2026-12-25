@@ -28,12 +28,23 @@ test('skip link becomes visible on focus and points to an existing target', asyn
 test('panel separators expose their current value', async ({ page }) => {
     await openApp(page);
     const separators = page.locator('[role="separator"].panel-resize-handle');
-    await expect(separators.first()).toHaveAttribute('aria-valuenow', /\d+/);
+    await expect(separators).toHaveCount(2);
+    for (const handle of await separators.all()) {
+        const initial = Number(await handle.getAttribute('aria-valuenow'));
+        expect(initial).toBeGreaterThan(0);
+        await handle.press('Shift+ArrowRight');
+        expect(Number(await handle.getAttribute('aria-valuenow'))).toBeGreaterThan(initial);
+        await handle.press('Shift+ArrowLeft');
+        await expect(handle).toHaveAttribute('aria-valuenow', String(initial));
+    }
 });
 
 test('LLM review toggle has an accessible name', async ({ page }) => {
     await openApp(page);
-    await page.evaluate(() => document.getElementById('validateDialog').showModal());
+    await page.locator('#emptyLoadDemo').click();
+    await page.locator('[data-sample-id="seed-ledger"]').click();
+    await page.locator('#btnValidate').click();
+    await expect(page.locator('#validateDialog')).toBeVisible();
     await expect(page.locator('#enableLLM')).toHaveAccessibleName(/LLM/);
 });
 

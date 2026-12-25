@@ -4,11 +4,11 @@
  */
 import { test, expect } from './fixtures.js';
 
-test('loads no script from a CDN and draws PAGE-XML line regions', async ({ page }) => {
+test('loads no script from a CDN and draws PAGE-XML line regions', async ({ page, baseURL }) => {
     const external = [];
     page.on('request', req => {
         const url = new URL(req.url());
-        if (req.resourceType() === 'script' && url.hostname !== 'localhost') external.push(req.url());
+        if (req.resourceType() === 'script' && url.origin !== new URL(baseURL).origin) external.push(req.url());
     });
     await page.addInitScript(() => {
         localStorage.setItem('coocr:settings', JSON.stringify({ welcome_dismissed: true }));
@@ -30,7 +30,7 @@ test('loads no script from a CDN and draws PAGE-XML line regions', async ({ page
 test('ZIP export loads JSZip from the site itself', async ({ page }) => {
     await page.goto('/');
     const loaded = await page.evaluate(async () => {
-        const { exportService } = await import('./js/services/export.js');
+        const { exportService } = await import('/js/services/export.js');
         await exportService._loadScript('vendor/jszip/jszip.min.js');
         return typeof window.JSZip;
     });

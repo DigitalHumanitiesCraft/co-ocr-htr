@@ -6,11 +6,10 @@
 import { createReadStream } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { extname, join } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = await realpath(fileURLToPath(new URL('..', import.meta.url)));
-const port = Number(process.argv[2] ?? 3210);
+const docs = fileURLToPath(new URL('..', import.meta.url));
 const PUBLIC_FILES = new Set([
     '/assets/logo.png', '/assets/logo-icon.png',
     '/index.html', '/about.html', '/help.html', '/manifest.json',
@@ -31,20 +30,30 @@ const TYPES = {
     '.woff2': 'font/woff2',
 };
 
-const server = createServer(async (req, res) => {
-    try {
-        const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
-        const name = path === '/' ? '/index.html' : path;
-        if (!PUBLIC_FILES.has(name) && !PUBLIC_ASSET.test(name)) throw new Error('Private path');
-        const file = join(ROOT, name);
-        // A symlink in a public asset directory must not expose a private file.
-        if (await realpath(file) !== file || !(await stat(file)).isFile()) throw new Error('Not a file');
-        res.writeHead(200, { 'Content-Type': TYPES[extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
-        if (req.method === 'HEAD') return res.end();
-        createReadStream(file).on('error', () => res.destroy()).pipe(res);
-    } catch {
-        res.writeHead(404).end('Not found');
-    }
-});
+export async function createSiteServer(directory = docs, mount = '/') {
+    const root = await realpath(directory);
+    return createServer(async (req, res) => {
+        try {
+            const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+            if (!path.startsWith(mount)) throw new Error('Outside site');
+            const local = path.slice(mount.length - 1);
+            const name = local === '/' ? '/index.html' : local;
+            if (!PUBLIC_FILES.has(name) && !PUBLIC_ASSET.test(name)) throw new Error('Private path');
+            const file = join(root, name);
+            // A symlink in a public asset directory must not expose a private file.
+            if (await realpath(file) !== file || !(await stat(file)).isFile()) throw new Error('Not a file');
+            res.writeHead(200, { 'Content-Type': TYPES[extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+            if (req.method === 'HEAD') return res.end();
+            createReadStream(file).on('error', () => res.destroy()).pipe(res);
+        } catch {
+            res.writeHead(404).end('Not found');
+        }
+    });
+}
 
-server.listen(port, 'localhost', () => console.log(`Serving coOCR/HTR at http://localhost:${server.address().port}`));
+if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+    const server = await createSiteServer();
+    server.listen(Number(process.argv[2] ?? 3210), 'localhost', () => {
+        console.log(`Serving coOCR/HTR at http://localhost:${server.address().port}`);
+    });
+}

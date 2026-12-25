@@ -34,6 +34,20 @@ const CLOUD_TIMEOUT_MS = 240_000;
 /** Timeout for local Ollama calls (480 seconds -- local inference is significantly slower) */
 const OLLAMA_TIMEOUT_MS = 480_000;
 
+/** @param {AbortSignal[]} signals */
+export function combineSignals(signals) {
+  if (typeof AbortSignal.any === 'function') return AbortSignal.any(signals);
+  const controller = new AbortController();
+  for (const signal of signals) {
+    if (signal.aborted) {
+      controller.abort(signal.reason);
+      break;
+    }
+    signal.addEventListener('abort', () => controller.abort(signal.reason), { signal: controller.signal });
+  }
+  return controller.signal;
+}
+
 /**
  * Build an Error from a failed provider response. The body may be JSON or an
  * HTML error page; the HTTP status travels along so errors can be classified
@@ -48,8 +62,7 @@ async function apiError(response, label) {
     // Unreadable or non-JSON body (e.g. an HTML error page): fall back to the status
   }
   const error = new Error(detail || `${label}: ${response.status}`);
-  error.status = response.status;
-  return error;
+  return Object.assign(error, { status: response.status });
 }
 
 /**
@@ -476,10 +489,12 @@ class LLMService {
       options = { perspective: options };
     }
 
-    const { customPrompt = '' } = options;
+    const { customPrompt = '', signal = this.cancelSignal } = options;
+    signal?.throwIfAborted();
 
     // Extract stream options
     const streamOpts = {
+      signal,
       stream: options.stream,
       onThinkingChunk: options.onThinkingChunk,
       onStreamError: options.onStreamError,
@@ -515,9 +530,7 @@ class LLMService {
         this.activeProvider, apiKey, model, prompt, streamOpts, 'validate()'
       );
 
-      const result = this._parseValidationResponse(response);
-      console.log(`[LLM] validate() OK, confidence=${result.confidence}`);
-      return result;
+      return this._parseValidationResponse(response);
     } catch (error) {
       console.error(`[LLM] validate() FAILED:`, error.message);
       throw this._handleError(error);
@@ -530,6 +543,7 @@ class LLMService {
    * @private
    */
   async _callValidationProvider(provider, apiKey, model, prompt, streamOpts = {}, contextLabel = 'validate()') {
+    const { signal } = streamOpts;
     const useStream = streamOpts.stream && this._supportsThinking(provider);
     const withStreamFallback = async (label, streamCall, fallbackCall) => {
       if (!useStream) return fallbackCall();
@@ -539,6 +553,7 @@ class LLMService {
         if (!isStreamSpecificFailure(streamError)) throw streamError;
         console.warn(`[${label}] Stream fallback in ${contextLabel}:`, streamError.message);
         streamOpts.onStreamError?.(streamError);
+        signal?.throwIfAborted();
         return fallbackCall();
       }
     };
@@ -550,31 +565,31 @@ class LLMService {
           () => this._callGeminiStream(apiKey, model, prompt, null, {
             useThinking: true, thinkingLevel: 'high',
             onThinkingChunk: streamOpts.onThinkingChunk,
-            timeoutMs: streamOpts.timeoutMs
+            signal, timeoutMs: streamOpts.timeoutMs
           }),
           () => this._callGemini(apiKey, model, prompt, null, {
-            useThinking: true, thinkingLevel: 'high'
+            useThinking: true, thinkingLevel: 'high', signal
           })
         );
       case 'openai':
-        return this._callOpenAI(apiKey, model, prompt);
+        return this._callOpenAI(apiKey, model, prompt, null, signal);
       case 'anthropic':
         return withStreamFallback(
           'Anthropic',
           () => this._callAnthropicStream(apiKey, model, prompt, null, {
             onThinkingChunk: streamOpts.onThinkingChunk,
-            timeoutMs: streamOpts.timeoutMs
+            signal, timeoutMs: streamOpts.timeoutMs
           }),
-          () => this._callAnthropic(apiKey, model, prompt)
+          () => this._callAnthropic(apiKey, model, prompt, null, signal)
         );
       case 'ollama':
         return withStreamFallback(
           'Ollama',
           () => this._callOllamaStream(model, prompt, null, {
             onThinkingChunk: streamOpts.onThinkingChunk,
-            timeoutMs: streamOpts.timeoutMs
+            signal, timeoutMs: streamOpts.timeoutMs
           }),
-          () => this._callOllama(model, prompt)
+          () => this._callOllama(model, prompt, null, signal)
         );
       default:
         throw new Error(`Provider ${provider} not supported for validation`);
@@ -633,6 +648,7 @@ class LLMService {
     console.log(`[Gemini] API call model=${model} thinking=${options.useThinking || false} image=${imageBase64 ? 'yes' : 'no'}`);
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
+    /** @type {Array<{text:string}|{inline_data:{mime_type:string, data:string}}>} */
     const parts = [{ text: prompt }];
     if (imageBase64) {
       parts.push({
@@ -678,7 +694,7 @@ class LLMService {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify(requestBody),
-      signal: this._signal(CLOUD_TIMEOUT_MS)
+      signal: this._signal(CLOUD_TIMEOUT_MS, options.signal)
     });
 
     if (!response.ok) {
@@ -714,6 +730,7 @@ class LLMService {
     console.log(`[Gemini] Stream call model=${model} thinking=${options.useThinking || false}`);
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
 
+    /** @type {Array<{text:string}|{inline_data:{mime_type:string, data:string}}>} */
     const parts = [{ text: prompt }];
     if (imageBase64) {
       parts.push({
@@ -744,7 +761,7 @@ class LLMService {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify(requestBody),
-      signal: this._signal(timeoutMs)
+      signal: this._signal(timeoutMs, options.signal)
     });
 
     if (!response.ok) {
@@ -863,7 +880,7 @@ class LLMService {
         'anthropic-dangerous-direct-browser-access': 'true'
       },
       body: JSON.stringify(requestBody),
-      signal: this._signal(timeoutMs)
+      signal: this._signal(timeoutMs, options.signal)
     });
 
     if (!response.ok) {
@@ -954,10 +971,7 @@ class LLMService {
       };
     } else {
       endpoint = `${ollamaUrl}/api/generate`;
-      body = { model, prompt, stream: true };
-      if (imageBase64) {
-        body.images = [imageBase64];
-      }
+      body = { model, prompt, stream: true, images: imageBase64 ? [imageBase64] : undefined };
     }
 
     const timeoutMs = options.timeoutMs || OLLAMA_TIMEOUT_MS;
@@ -965,7 +979,7 @@ class LLMService {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal: this._signal(timeoutMs)
+      signal: this._signal(timeoutMs, options.signal)
     });
 
     if (!response.ok) {
@@ -1122,8 +1136,9 @@ class LLMService {
     return 0;
   }
 
-  async _callOpenAI(apiKey, model, prompt, imageBase64 = null) {
+  async _callOpenAI(apiKey, model, prompt, imageBase64 = null, signal = null) {
     console.log(`[OpenAI] API call model=${model} image=${imageBase64 ? 'yes' : 'no'}`);
+    /** @type {Array<{type:'text', text:string}|{type:'image_url', image_url:{url:string}}>} */
     const content = [{ type: 'text', text: prompt }];
     if (imageBase64) {
       content.push({
@@ -1144,7 +1159,7 @@ class LLMService {
         max_tokens: 4096,
         temperature: 0.1
       }),
-      signal: this._signal(CLOUD_TIMEOUT_MS)
+      signal: this._signal(CLOUD_TIMEOUT_MS, signal)
     });
 
     if (!response.ok) {
@@ -1155,7 +1170,7 @@ class LLMService {
     return data.choices?.[0]?.message?.content || '';
   }
 
-  async _callAnthropic(apiKey, model, prompt, imageBase64 = null) {
+  async _callAnthropic(apiKey, model, prompt, imageBase64 = null, signal = null) {
     const content = [];
     if (imageBase64) {
       content.push({
@@ -1182,7 +1197,7 @@ class LLMService {
         max_tokens: 4096,
         messages: [{ role: 'user', content }]
       }),
-      signal: this._signal(CLOUD_TIMEOUT_MS)
+      signal: this._signal(CLOUD_TIMEOUT_MS, signal)
     });
 
     if (!response.ok) {
@@ -1286,7 +1301,7 @@ class LLMService {
     return text;
   }
 
-  async _callOllama(model, prompt, imageBase64 = null) {
+  async _callOllama(model, prompt, imageBase64 = null, signal = null) {
     // Use endpoint from provider config (set via setEndpoint) or fallback
     const ollamaUrl = this.providers.ollama.endpoint;
 
@@ -1320,7 +1335,7 @@ class LLMService {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
-        signal: this._signal(OLLAMA_TIMEOUT_MS)
+        signal: this._signal(OLLAMA_TIMEOUT_MS, signal)
       });
 
       if (!response.ok) {
@@ -1350,7 +1365,7 @@ class LLMService {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal: this._signal(OLLAMA_TIMEOUT_MS)
+      signal: this._signal(OLLAMA_TIMEOUT_MS, signal)
     });
 
     if (!response.ok) {
@@ -1453,6 +1468,11 @@ class LLMService {
       if (jsonMatch) {
         const parsed = JSON.parse(jsonMatch[0]);
 
+        if (typeof parsed.confidence !== 'string' || !parsed.confidence.trim() ||
+            (parsed.issues !== undefined && !Array.isArray(parsed.issues)) ||
+            [parsed.summary, parsed.reasoning].some(value => value !== undefined && typeof value !== 'string')) {
+          throw new Error('Invalid review format');
+        }
         const confidence = this._normalizeConfidence(parsed.confidence);
 
         // Validate and normalize issues, filter out broken ones
@@ -1571,13 +1591,19 @@ class LLMService {
   /**
    * Request signal: aborts on timeout or when the user cancels.
    * @param {number} timeoutMs
+   * @param {AbortSignal} [signal]
    * @returns {AbortSignal}
    */
-  _signal(timeoutMs) {
+  _signal(timeoutMs, signal = null) {
     const timeout = AbortSignal.timeout(timeoutMs);
-    return typeof AbortSignal.any === 'function'
-      ? AbortSignal.any([timeout, this._cancel.signal])
-      : timeout;
+    const signals = [timeout, this.cancelSignal];
+    if (signal && signal !== this.cancelSignal) signals.push(signal);
+    return combineSignals(signals);
+  }
+
+  // Capture this once per operation, before cancelRequests replaces the controller.
+  get cancelSignal() {
+    return this._cancel.signal;
   }
 
   /**

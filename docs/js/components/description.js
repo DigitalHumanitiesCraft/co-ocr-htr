@@ -10,31 +10,14 @@
  * 6. Supports batch operations for multi-page documents
  */
 
-import { llmService } from '../services/llm.js';
+import { llmService, DESCRIPTION_PROMPT_BASE } from '../services/llm.js';
+import { getById } from '../utils/dom.js';
 import { appState } from '../state.js';
 import { dialogManager } from './dialogs.js';
 import { batchProgress } from './batch-progress.js';
 import { storage } from '../services/storage.js';
 import { FEATURE_FLAGS } from '../utils/constants.js';
 import { t } from '../services/i18n.js';
-
-/**
- * Default description prompt for illuminated initials
- */
-const DEFAULT_DESCRIPTION_PROMPT = `You are an expert in medieval manuscript studies and art history.
-
-Task: Analyze and describe the illuminated initials and decorative elements in this manuscript page.
-
-Focus on:
-1. Historiated Initials: Letter forms containing biblical scenes or narrative imagery
-2. Decorative Elements: Colors (gold, lapis, vermillion), borders, flourishes
-3. Iconography: Biblical scenes, saints, symbols, gestures
-4. Style & Period: Artistic style indicators (Romanesque, Gothic, Renaissance)
-5. Technical Details: Gilding techniques, pigments, marginalia
-
-Format your response with clear sections for initials, iconography, artistic style, and technical observations.
-
-Be specific, scholarly, and note uncertainties. Use Latin terms where appropriate.`;
 
 /**
  * Description Manager
@@ -58,12 +41,12 @@ class DescriptionManager {
         if (this._initialized) return;
         this._initialized = true;
 
-        this.describeBtn = document.getElementById('btnDescribe');
-        this.describeDialog = document.getElementById('describeDialog');
+        this.describeBtn = getById('btnDescribe', HTMLButtonElement);
+        this.describeDialog = getById('describeDialog', HTMLDialogElement);
         this.startBtn = document.getElementById('startDescription');
-        this.descriptionPanel = document.getElementById('descriptionPanel');
-        this.descriptionTextarea = document.getElementById('descriptionTextarea');
-        this.promptTextarea = document.getElementById('descriptionPrompt');
+        this.descriptionPanel = getById('descriptionPanel', HTMLDetailsElement);
+        this.descriptionTextarea = getById('descriptionTextarea', HTMLTextAreaElement);
+        this.promptTextarea = getById('descriptionPrompt', HTMLTextAreaElement);
         this.resizeHandle = document.getElementById('descriptionResizeHandle');
         this.editorContainer = document.getElementById('editorContent');
 
@@ -187,7 +170,7 @@ class DescriptionManager {
 
         // Validate document is loaded
         const state = appState.getState();
-        if (!state.document.dataUrl && state.image.url === 'assets/mock-document.jpg') {
+        if (!state.document.dataUrl && !state.image.url) {
             dialogManager.showToast(t('toast.loadDocFirst'), 'warning');
             return;
         }
@@ -630,7 +613,7 @@ class DescriptionManager {
      */
     loadDefaultPrompt() {
         if (this.promptTextarea) {
-            this.promptTextarea.value = DEFAULT_DESCRIPTION_PROMPT;
+            this.promptTextarea.value = DESCRIPTION_PROMPT_BASE;
             this.saveCustomPrompt();
         }
     }
@@ -643,7 +626,7 @@ class DescriptionManager {
         if (this.promptTextarea && savedPrompt) {
             this.promptTextarea.value = savedPrompt;
         } else if (this.promptTextarea) {
-            this.promptTextarea.value = DEFAULT_DESCRIPTION_PROMPT;
+            this.promptTextarea.value = DESCRIPTION_PROMPT_BASE;
         }
     }
 
@@ -689,7 +672,7 @@ class DescriptionManager {
 
             // Reset to "current"
             const currentRadio = document.querySelector('input[name="descriptionPageSelection"][value="current"]');
-            if (currentRadio) currentRadio.checked = true;
+            if (currentRadio instanceof HTMLInputElement) currentRadio.checked = true;
         }
     }
 
@@ -698,7 +681,7 @@ class DescriptionManager {
      */
     getSelectedPageMode() {
         const selected = document.querySelector('input[name="descriptionPageSelection"]:checked');
-        return selected?.value || 'current';
+        return selected instanceof HTMLInputElement ? selected.value : 'current';
     }
 
     /**
@@ -713,19 +696,11 @@ class DescriptionManager {
         const btnText = this.describeBtn.querySelector('.btn-text');
         const btnSpinner = this.describeBtn.querySelector('.btn-spinner');
 
-        if (loading) {
-            this.describeBtn.disabled = true;
-            this.describeBtn.classList.add('loading');
-            if (btnText) btnText.hidden = true;
-            if (btnSpinner) btnSpinner.hidden = false;
-            appState.setLoading(true, t('dynamic.describing'));
-        } else {
-            this.describeBtn.disabled = false;
-            this.describeBtn.classList.remove('loading');
-            if (btnText) btnText.hidden = false;
-            if (btnSpinner) btnSpinner.hidden = true;
-            appState.setLoading(false);
-        }
+        this.describeBtn.disabled = loading;
+        this.describeBtn.classList.toggle('loading', loading);
+        btnText?.toggleAttribute('hidden', loading);
+        btnSpinner?.toggleAttribute('hidden', !loading);
+        appState.setLoading(loading, loading ? t('dynamic.describing') : '');
     }
 
     /**
@@ -735,8 +710,7 @@ class DescriptionManager {
         if (!this.describeBtn) return;
 
         const state = appState.getState();
-        const hasDocument = state.document.dataUrl ||
-            (state.image.url && state.image.url !== 'assets/mock-document.jpg');
+        const hasDocument = state.document.dataUrl || state.image.url;
 
         // Button is enabled if we have a document
         this.describeBtn.disabled = !hasDocument || this.isDescribing;

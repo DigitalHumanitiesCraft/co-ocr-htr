@@ -27,10 +27,21 @@ async function loadSample(page) {
 
 const setText = (page, text) => page.locator('#transcriptionText').fill(text);
 
+/** Wait for the text to reach the database, independent of the debounce interval. */
+async function waitForSavedText(page) {
+    const expected = await page.locator('#transcriptionText').inputValue();
+    await expect.poll(() => page.evaluate(async () => {
+        const { storage } = await import('/js/services/storage.js');
+        // Loading through the app would change the revision this tab is allowed to save.
+        const record = await storage._withStore('sessions', 'readonly', store => store.get(storage.getActiveProjectId()));
+        return record?.transcription.raw;
+    }), { timeout: 10_000 }).toBe(expected);
+}
+
 test('typing directly before a reload is kept', async ({ page }) => {
     await openApp(page);
     await loadSample(page);
-    await page.waitForTimeout(2500); // the auto-save of the loaded sample is over
+    await waitForSavedText(page);
     await page.locator('#transcriptionText').press('Control+Home');
     await page.keyboard.type('LAST WORDS ');
     await page.reload();
@@ -51,7 +62,7 @@ async function resume(page) {
 test('typing directly before the tab is closed is kept', async ({ page, context }) => {
     await openApp(page);
     await loadSample(page);
-    await page.waitForTimeout(2500);
+    await waitForSavedText(page);
     await type(page, 'LAST WORDS ');
     const closed = page.waitForEvent('close');
     await page.close({ runBeforeUnload: true });
@@ -71,10 +82,10 @@ test('redone text is stored and shown after a reload', async ({ page }) => {
     await editor.blur(); // closes the undo step
     await page.locator('#btnUndo').click();
     await expect(editor).not.toHaveValue(/^REDONE /);
-    await page.waitForTimeout(2500); // the undone text is stored
+    await waitForSavedText(page);
     await page.locator('#btnRedo').click();
     await expect(editor).toHaveValue(/^REDONE /);
-    await page.waitForTimeout(2500);
+    await waitForSavedText(page);
 
     await page.reload();
     await resume(page);
@@ -82,9 +93,10 @@ test('redone text is stored and shown after a reload', async ({ page }) => {
 });
 
 async function openSampleInTwoTabs(page) {
+    test.slow(); // Two page loads, independent debounced writes and a reload.
     await openApp(page);
     await loadSample(page);
-    await page.waitForTimeout(2500);
+    await waitForSavedText(page);
     const other = await page.context().newPage();
     await other.goto('/');
     await resume(other);
@@ -101,7 +113,7 @@ const copies = (page) => page.evaluate(() => Object.keys(localStorage).filter(ke
 test('reloading a stale tab does not replace what the other tab saved', async ({ page }) => {
     const other = await openSampleInTwoTabs(page);
     await type(other, 'OTHER ');
-    await other.waitForTimeout(2500);
+    await waitForSavedText(other);
     await type(page, 'STALE ');
     await page.reload();
     await resume(page);
@@ -110,15 +122,34 @@ test('reloading a stale tab does not replace what the other tab saved', async ({
     expect(await copies(page)).toEqual([]);
 });
 
+test('a completed stale auto-save warns and preserves both the draft and the saved reading', async ({ page }) => {
+    const other = await openSampleInTwoTabs(page);
+    await type(other, 'OTHER ');
+    await waitForSavedText(other);
+    await type(page, 'STALE ');
+    await expect(page.locator('.toast-error')).toContainText(/another tab/i, { timeout: 10_000 });
+    await expect(page.locator('#transcriptionText')).toHaveValue(/^STALE /);
+    await other.reload();
+    await resume(other);
+    await expect(other.locator('#transcriptionText')).toHaveValue(/^OTHER /);
+});
+
 test('text typed in another tab after the project was deleted does not stay', async ({ page }) => {
     const other = await openSampleInTwoTabs(page);
-    await page.evaluate(async () => {
+    const deleted = await page.evaluate(async () => {
         const { storage } = await import('/js/services/storage.js');
-        await storage.deleteProject(storage.getActiveProjectId());
+        const id = storage.getActiveProjectId();
+        await storage.deleteProject(id);
+        return id;
     });
     await type(other, 'GHOST ');
     await other.reload();
     await expect.poll(() => copies(other)).toEqual([]);
+    const orphan = await other.evaluate(async id => {
+        const { storage } = await import('/js/services/storage.js');
+        return storage._withStore('sessions', 'readonly', store => store.get(id));
+    }, deleted);
+    expect(orphan).toBeUndefined();
 });
 
 /**
@@ -128,8 +159,9 @@ test('text typed in another tab after the project was deleted does not stay', as
 function linePositions(page) {
     return page.evaluate(() => {
         const area = document.getElementById('transcriptionText');
+        if (!(area instanceof HTMLTextAreaElement)) throw new Error('Editor unavailable');
         const lines = area.value.split('\n');
-        const probe = area.cloneNode();
+        const probe = /** @type {HTMLTextAreaElement} */ (area.cloneNode());
         probe.id = '';
         Object.assign(probe.style, { position: 'absolute', visibility: 'hidden', flex: 'none', minHeight: '0', height: '0', width: `${area.clientWidth}px`, overflow: 'hidden' });
         area.parentElement.append(probe);
@@ -177,9 +209,9 @@ test('selecting a line behind wrapped lines scrolls to it', async ({ page }) => 
     expect(top).toBeGreaterThan(scroll);
     expect(top).toBeLessThan(scroll + height);
     // the smooth scroll of the number column ends at the same place
-    await page.waitForTimeout(800);
-    const [area, numbers] = await page.evaluate(() => ['transcriptionText', 'lineNumbers'].map(id => document.getElementById(id).scrollTop));
-    expect(Math.abs(area - numbers)).toBeLessThan(4);
+    await expect.poll(() => page.evaluate(() => Math.abs(
+        document.getElementById('transcriptionText').scrollTop - document.getElementById('lineNumbers').scrollTop
+    ))).toBeLessThan(4);
 });
 
 test('the editor texts follow the language switch', async ({ page }) => {

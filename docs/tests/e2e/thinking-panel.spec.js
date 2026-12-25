@@ -33,22 +33,9 @@ async function loadSampleAndWait(page) {
     await page.waitForSelector('#transcriptionText');
 }
 
-/**
- * Cache appState reference in window for later use.
- */
-async function cacheModules(page) {
-    await page.evaluate(async () => {
-        const { appState } = await import('/js/state.js');
-        window.__e2eModules = { appState };
-    });
-}
-
-// --- Tests ---
-
 test.describe('Thinking Panel', () => {
     test.beforeEach(async ({ page }) => {
         await loadSampleAndWait(page);
-        await cacheModules(page);
     });
 
     test('thinking section exists in DOM and is initially hidden', async ({ page }) => {
@@ -62,8 +49,8 @@ test.describe('Thinking Panel', () => {
         await expect(section).toBeHidden();
 
         // Emit thinkingStart
-        await page.evaluate(() => {
-            const { appState } = window.__e2eModules;
+        await page.evaluate(async () => {
+            const { appState } = await import('/js/state.js');
             appState.emitThinkingStart({
                 operation: 'transcription',
                 provider: 'gemini',
@@ -82,8 +69,8 @@ test.describe('Thinking Panel', () => {
 
     test('thinking chunks appear in the content area', async ({ page }) => {
         // Start thinking
-        await page.evaluate(() => {
-            const { appState } = window.__e2eModules;
+        await page.evaluate(async () => {
+            const { appState } = await import('/js/state.js');
             appState.emitThinkingStart({
                 operation: 'validation',
                 provider: 'anthropic',
@@ -95,14 +82,14 @@ test.describe('Thinking Panel', () => {
         await expect(content).toHaveText('');
 
         // Send chunks
-        await page.evaluate(() => {
-            const { appState } = window.__e2eModules;
+        await page.evaluate(async () => {
+            const { appState } = await import('/js/state.js');
             appState.emitThinkingChunk({ text: 'Analyzing the transcription...', operation: 'validation' });
         });
         await expect(content).toContainText('Analyzing the transcription...');
 
-        await page.evaluate(() => {
-            const { appState } = window.__e2eModules;
+        await page.evaluate(async () => {
+            const { appState } = await import('/js/state.js');
             appState.emitThinkingChunk({ text: ' Found 3 potential issues.', operation: 'validation' });
         });
         await expect(content).toContainText('Analyzing the transcription... Found 3 potential issues.');
@@ -113,8 +100,8 @@ test.describe('Thinking Panel', () => {
         const header = page.locator('#thinkingHeader');
 
         // Start + chunks
-        await page.evaluate(() => {
-            const { appState } = window.__e2eModules;
+        await page.evaluate(async () => {
+            const { appState } = await import('/js/state.js');
             appState.emitThinkingStart({
                 operation: 'description',
                 provider: 'gemini',
@@ -126,8 +113,8 @@ test.describe('Thinking Panel', () => {
         await expect(section).toHaveClass(/thinking-active/);
 
         // Complete
-        await page.evaluate(() => {
-            const { appState } = window.__e2eModules;
+        await page.evaluate(async () => {
+            const { appState } = await import('/js/state.js');
             appState.emitThinkingComplete({
                 operation: 'description',
                 duration: 4500
@@ -146,8 +133,8 @@ test.describe('Thinking Panel', () => {
         const header = page.locator('#thinkingHeader');
 
         // Start
-        await page.evaluate(() => {
-            const { appState } = window.__e2eModules;
+        await page.evaluate(async () => {
+            const { appState } = await import('/js/state.js');
             appState.emitThinkingStart({
                 operation: 'transcription',
                 provider: 'ollama',
@@ -158,8 +145,8 @@ test.describe('Thinking Panel', () => {
         await expect(section).toHaveClass(/thinking-active/);
 
         // Error
-        await page.evaluate(() => {
-            const { appState } = window.__e2eModules;
+        await page.evaluate(async () => {
+            const { appState } = await import('/js/state.js');
             appState.emitThinkingError({
                 operation: 'transcription',
                 message: 'Connection timeout'
@@ -172,8 +159,8 @@ test.describe('Thinking Panel', () => {
     });
 
     test('thinking content is XSS-safe (textContent, not innerHTML)', async ({ page }) => {
-        await page.evaluate(() => {
-            const { appState } = window.__e2eModules;
+        await page.evaluate(async () => {
+            const { appState } = await import('/js/state.js');
             appState.emitThinkingStart({
                 operation: 'transcription',
                 provider: 'gemini',
@@ -199,8 +186,8 @@ test.describe('Thinking Panel', () => {
         const content = page.locator('#thinkingContent');
 
         // Start + chunk
-        await page.evaluate(() => {
-            const { appState } = window.__e2eModules;
+        await page.evaluate(async () => {
+            const { appState } = await import('/js/state.js');
             appState.emitThinkingStart({
                 operation: 'transcription',
                 provider: 'gemini',
@@ -213,18 +200,19 @@ test.describe('Thinking Panel', () => {
         await expect(content).toContainText('Some thinking text');
 
         // Simulate document load (resets panel)
-        await page.evaluate(() => {
-            const { appState } = window.__e2eModules;
+        await page.evaluate(async () => {
+            const { appState } = await import('/js/state.js');
             appState.dispatchEvent(new CustomEvent('documentLoaded'));
         });
 
         await expect(section).toBeHidden();
+        await expect(content).toHaveText('');
     });
 
     test('panel CSS renders correctly (visible styling when active)', async ({ page }) => {
         // Emit start to make panel visible
-        await page.evaluate(() => {
-            const { appState } = window.__e2eModules;
+        await page.evaluate(async () => {
+            const { appState } = await import('/js/state.js');
             appState.emitThinkingStart({
                 operation: 'transcription',
                 provider: 'gemini',
@@ -273,22 +261,22 @@ test.describe('Thinking Panel', () => {
         const header = page.locator('#thinkingHeader');
 
         // Transcription
-        await page.evaluate(() => {
-            const { appState } = window.__e2eModules;
+        await page.evaluate(async () => {
+            const { appState } = await import('/js/state.js');
             appState.emitThinkingStart({ operation: 'transcription', provider: 'gemini', model: 'flash' });
         });
         await expect(header).toContainText('Transcription');
 
         // Validation (labeled "LLM Review")
-        await page.evaluate(() => {
-            const { appState } = window.__e2eModules;
+        await page.evaluate(async () => {
+            const { appState } = await import('/js/state.js');
             appState.emitThinkingStart({ operation: 'validation', provider: 'anthropic', model: 'sonnet' });
         });
         await expect(header).toContainText('LLM Review');
 
         // Description
-        await page.evaluate(() => {
-            const { appState } = window.__e2eModules;
+        await page.evaluate(async () => {
+            const { appState } = await import('/js/state.js');
             appState.emitThinkingStart({ operation: 'description', provider: 'gemini', model: 'pro' });
         });
         await expect(header).toContainText('Description');
@@ -298,16 +286,16 @@ test.describe('Thinking Panel', () => {
         const content = page.locator('#thinkingContent');
 
         // First session
-        await page.evaluate(() => {
-            const { appState } = window.__e2eModules;
+        await page.evaluate(async () => {
+            const { appState } = await import('/js/state.js');
             appState.emitThinkingStart({ operation: 'transcription', provider: 'gemini', model: 'flash' });
             appState.emitThinkingChunk({ text: 'Old thinking content', operation: 'transcription' });
         });
         await expect(content).toContainText('Old thinking content');
 
         // Second session -- should clear
-        await page.evaluate(() => {
-            const { appState } = window.__e2eModules;
+        await page.evaluate(async () => {
+            const { appState } = await import('/js/state.js');
             appState.emitThinkingStart({ operation: 'validation', provider: 'anthropic', model: 'sonnet' });
         });
         await expect(content).toHaveText('');

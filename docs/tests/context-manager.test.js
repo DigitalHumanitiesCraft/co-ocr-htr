@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../js/state.js', () => ({
   appState: {
-    getDocumentContext: vi.fn(() => null)
+    getDocumentContext: vi.fn(() => null),
+    clearDocumentContext: vi.fn()
   }
 }));
 
@@ -15,7 +16,7 @@ describe('contextManager.buildPromptContext', () => {
   });
 
   it('uses structured languages[] when available', () => {
-    appState.getDocumentContext.mockReturnValue({
+    vi.mocked(appState.getDocumentContext).mockReturnValue({
       languages: ['latin', 'middle high german'],
       language: 'ignored fallback'
     });
@@ -26,7 +27,7 @@ describe('contextManager.buildPromptContext', () => {
   });
 
   it('falls back to legacy language string when languages[] is empty', () => {
-    appState.getDocumentContext.mockReturnValue({
+    vi.mocked(appState.getDocumentContext).mockReturnValue({
       languages: [],
       language: 'Latin, German'
     });
@@ -36,3 +37,10 @@ describe('contextManager.buildPromptContext', () => {
   });
 });
 
+
+it('clears saved context when the user empties all fields', () => {
+  document.body.innerHTML = '<input id="contextLanguage">';
+  vi.mocked(appState.getDocumentContext).mockReturnValue({ language: 'Latin' });
+  contextManager.saveContextSilent();
+  expect(appState.clearDocumentContext).toHaveBeenCalledTimes(1);
+});

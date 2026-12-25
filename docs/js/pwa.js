@@ -128,7 +128,7 @@ function showUpdateNotification() {
  */
 export function isInstalledPWA() {
     return window.matchMedia('(display-mode: standalone)').matches ||
-           window.navigator.standalone === true;
+           ('standalone' in navigator && navigator.standalone === true);
 }
 
 /**

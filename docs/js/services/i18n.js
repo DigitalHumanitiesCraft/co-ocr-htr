@@ -135,13 +135,13 @@ class I18nService extends EventTarget {
         // title
         root.querySelectorAll('[data-i18n-title]').forEach(el => {
             const key = el.getAttribute('data-i18n-title');
-            if (key) el.title = this.t(key);
+            if (key) el.setAttribute('title', this.t(key));
         });
 
         // placeholder
         root.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
             const key = el.getAttribute('data-i18n-placeholder');
-            if (key) el.placeholder = this.t(key);
+            if (key) el.setAttribute('placeholder', this.t(key));
         });
 
         // aria-label

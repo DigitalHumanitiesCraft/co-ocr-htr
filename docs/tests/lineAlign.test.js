@@ -14,6 +14,11 @@ describe('alignLines', () => {
     expect(alignLines(['a', 'b', 'c'], ['a', 'B', 'c'])).toEqual([0, 1, 2]);
   });
 
+  it('preserves both positions when one correction repeats the next reading', () => {
+    expect(alignLines(['prima', 'nota'], ['nota', 'nota'])).toEqual([0, 1]);
+    expect(alignLines(['nota', 'nota'], ['prima', 'nota'])).toEqual([0, 1]);
+  });
+
   it('should give an inserted line no predecessor and keep later lines on their own origin', () => {
     expect(alignLines(['a', 'b', 'c'], ['a', 'new', 'b', 'c'])).toEqual([0, -1, 1, 2]);
   });

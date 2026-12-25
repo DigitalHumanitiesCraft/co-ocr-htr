@@ -1,5 +1,5 @@
 /**
- * E2E: the empty viewer offers "Load Demo" and "Load IIIF" (DESIGN-SYSTEM 6.1),
+ * E2E: the empty viewer offers "Load Demo" and "Load IIIF" (DESIGN-SYSTEM.md, Document viewer),
  * and no hint bar repeats what a panel's empty state already says.
  */
 import { test, expect } from './fixtures.js';

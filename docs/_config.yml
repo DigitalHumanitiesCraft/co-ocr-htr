@@ -7,7 +7,6 @@ exclude:
   - CLAUDE.md
   - CLAUDE.local.md
   - Codex.local.md
-  - assets/mock-document.jpg
   - knowledge
   - node_modules
   - scripts
@@ -23,8 +22,3 @@ exclude:
   - jsconfig.json
   - playwright.config.js
   - vitest.config.js
-  - samples/chorbuch-geras
-  - samples/flechte
-  - samples/hsa-letter
-  - samples/raitbuch
-  - samples/wecker

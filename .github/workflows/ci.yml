@@ -29,6 +29,8 @@ jobs:
       - run: node ../tools/check-deployment.mjs ../_site
       - run: npm ci
       - run: npm run lint
+      - run: npm run typecheck
       - run: npx vitest run
       - run: npx playwright install --with-deps --only-shell chromium
+      - run: node scripts/check-offline.js ../_site
       - run: npm run test:e2e

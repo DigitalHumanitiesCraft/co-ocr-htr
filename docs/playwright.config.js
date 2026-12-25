@@ -12,7 +12,8 @@ export default defineConfig({
     use: {
         baseURL: 'http://localhost:3210',
         screenshot: 'only-on-failure',
-        trace: 'on-first-retry',
+        trace: 'retain-on-failure',
+        serviceWorkers: 'block',
     },
     projects: [
         {

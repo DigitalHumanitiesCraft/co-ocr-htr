@@ -567,12 +567,7 @@ describe('LLMService', () => {
   });
 
   describe('Provider failures', () => {
-    const respond = (status, body) => ({
-      ok: status < 400,
-      status,
-      text: async () => body,
-      json: async () => JSON.parse(body)
-    });
+    const respond = (status, body) => new Response(body, { status });
 
     beforeEach(() => {
       service.setApiKey('gemini', 'test-key');
@@ -606,7 +601,8 @@ describe('LLMService', () => {
         respond(200, JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Zeile' }] } }] })));
 
       await service.transcribe('img');
-      const [url, init] = globalThis.fetch.mock.calls[0];
+      expect(PROVIDERS.gemini.authType).toBe('header');
+      const [url, init] = vi.mocked(globalThis.fetch).mock.calls[0];
       expect(url).not.toMatch(/key=/);
       expect(init.headers['x-goog-api-key']).toBe('test-key');
     });

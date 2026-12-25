@@ -19,20 +19,20 @@ describe('validationResize', () => {
         `;
     });
 
-    it('keeps handle 0 visible bridging sections 0 and 2 when section 1 is hidden and sets aria-valuenow', async () => {
+    it('reports the visible split on initialization and after keyboard adjustment', async () => {
         const { initValidationResize } = await import('../js/utils/validationResize.js');
         initValidationResize();
 
-        const handles = document.querySelectorAll('.validation-resize-handle');
+        const handles = [...document.querySelectorAll('.validation-resize-handle')].filter(el => el instanceof HTMLElement);
         expect(handles[0].hidden).toBe(false);
         expect(handles[0].dataset.aboveIdx).toBe('0');
         expect(handles[0].dataset.belowIdx).toBe('2');
         expect(handles[1].hidden).toBe(true);
 
-        // Trigger resize to compute aria-valuenow even when clientHeight is 0 in jsdom
-        window.dispatchEvent(new Event('resize'));
-        const valuenow = Number(handles[0].getAttribute('aria-valuenow'));
-        expect(valuenow).toBeGreaterThan(0);
-        expect(valuenow).toBeLessThan(100);
+        // Only the visible sections contribute to the ratio (30 / 65).
+        expect(handles[0].getAttribute('aria-valuenow')).toBe('46');
+        Object.defineProperty(document.getElementById('validationContent'), 'clientHeight', { value: 500 });
+        handles[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        expect(handles[0].getAttribute('aria-valuenow')).toBe('48');
     });
 });

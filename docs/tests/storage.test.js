@@ -50,6 +50,12 @@ describe('StorageService', () => {
   });
 
   describe('Settings (localStorage)', () => {
+    it('persists the description prompt across storage instances', () => {
+      expect(storage.loadDescriptionPrompt()).toBe('');
+      storage.saveDescriptionPrompt('Describe the ledger.');
+      expect(new StorageService().loadDescriptionPrompt()).toBe('Describe the ledger.');
+    });
+
     it('should return default settings when none stored', () => {
       const settings = storage.loadSettings();
       expect(settings).toMatchObject(DEFAULT_SETTINGS);
@@ -196,8 +202,11 @@ describe('StorageService', () => {
   });
 
   describe('Sessions (IndexedDB)', () => {
-    it('updates the project summary when recovering a rolled-back session', async () => {
+    beforeEach(async () => {
       await storage.createProject({ id: 'proj1', name: 'Ledger', pageCount: 0, hasTranscription: false });
+    });
+
+    it('updates the project summary when recovering a rolled-back session', async () => {
       close(storage, 'last correction');
       expect(storage.hasPendingSession('proj1')).toBe(true);
       await storage.loadSession('proj1');
@@ -282,6 +291,7 @@ describe('StorageService', () => {
       await storage.saveSession('proj1', { transcription: { raw: 'old' } });
       vi.advanceTimersByTime(1000);
       const otherTab = new StorageService();
+      await otherTab.loadSession('proj1');
       await otherTab.saveSession('proj1', { transcription: { raw: 'other tab' } });
       otherTab._db.close();
       vi.advanceTimersByTime(1000);
@@ -290,6 +300,84 @@ describe('StorageService', () => {
 
       expect((await storage.loadSession('proj1')).transcription.raw).toBe('other tab');
       expect(copies()).toEqual([]);
+    });
+
+    it.each([false, true])('rejects a stale save even within the same millisecond (unloading: %s)', async unloading => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const stale = new StorageService();
+      const reader = new StorageService();
+      try {
+        await storage.saveSession('proj1', { transcription: { raw: 'original' } });
+        await stale.loadSession('proj1');
+        await storage.saveSession('proj1', { transcription: { raw: 'corrected' } });
+        await expect(stale.saveSession('proj1', { document: { filename: 'stale.jpg' } }, unloading))
+          .rejects.toMatchObject({ name: 'SessionConflictError' });
+        expect(copies()).toEqual([]);
+        expect((await reader.loadSession('proj1')).transcription.raw).toBe('corrected');
+        expect((await reader.getProject('proj1')).hasTranscription).toBe(true);
+        await stale.loadSession('proj1');
+        await stale.saveSession('proj1', { transcription: { raw: 'next edit' } });
+        expect((await reader.loadSession('proj1')).transcription.raw).toBe('next edit');
+      } finally {
+        vi.useRealTimers();
+        stale._db?.close();
+        reader._db?.close();
+      }
+    });
+
+    it('accepts overlapping saves from one tab in order', async () => {
+      await Promise.all(['first', 'second', 'last'].map(raw =>
+        storage.saveSession('proj1', { transcription: { raw } })));
+      expect((await storage.loadSession('proj1')).transcription.raw).toBe('last');
+    });
+
+    it.each([false, true])('protects another tab’s pending edit on the same base (unloading: %s)', async unloading => {
+      const other = new StorageService();
+      try {
+        await storage.saveSession('proj1', { transcription: { raw: 'base' } });
+        await other.loadSession('proj1');
+        close(storage, 'pending');
+        await expect(other.saveSession('proj1', { transcription: { raw: 'competing' } }, unloading))
+          .rejects.toMatchObject({ name: 'SessionConflictError' });
+        expect((await other.loadSession('proj1')).transcription.raw).toBe('pending');
+        expect(copies()).toEqual([]);
+        await other.saveSession('proj1', { transcription: { raw: 'continued' } });
+        expect((await storage.loadSession('proj1')).transcription.raw).toBe('continued');
+      } finally {
+        other._db?.close();
+      }
+    });
+
+    it('preserves a newer recovery copy when a stale tab also closes', async () => {
+      const stale = new StorageService();
+      try {
+        await stale.loadSession('proj1');
+        await storage.saveSession('proj1', { transcription: { raw: 'stored' } });
+        close(storage, 'last edit');
+        await expect(stale.saveSession('proj1', { transcription: { raw: 'stale' } }, true))
+          .rejects.toMatchObject({ name: 'SessionConflictError' });
+        expect((await storage.loadSession('proj1')).transcription.raw).toBe('last edit');
+        expect(copies()).toEqual([]);
+      } finally {
+        stale._db?.close();
+      }
+    });
+
+    it('refuses late writes after deletion, even on pagehide', async () => {
+      const stale = new StorageService();
+      try {
+        await stale.loadSession('proj1');
+        await storage.deleteProject('proj1');
+        await expect(stale.saveSession('proj1', { transcription: { raw: 'ghost' } }, true))
+          .rejects.toMatchObject({ name: 'SessionConflictError' });
+        await expect(stale.saveImage('proj1', 'p1', 'data:image/jpeg;base64,abc')).rejects.toThrow();
+        expect(copies()).toEqual([]);
+        expect(await storage.getProject('proj1')).toBeUndefined();
+        expect(await storage.loadSession('proj1')).toBeUndefined();
+        expect(await storage.loadAllImages('proj1')).toEqual({});
+      } finally {
+        stale._db?.close();
+      }
     });
 
     it.each([['with', { savedAt: '2026-11-01T10:00:00.000Z' }], ['without', {}]])(
@@ -376,6 +464,11 @@ describe('StorageService', () => {
   });
 
   describe('Images (IndexedDB)', () => {
+    beforeEach(async () => {
+      await storage.createProject({ id: 'proj1' });
+      await storage.createProject({ id: 'proj2' });
+    });
+
     it('should save and load a single image', async () => {
       const dataUrl = 'data:image/jpeg;base64,abc123';
       await storage.saveImage('proj1', 'page1', dataUrl);

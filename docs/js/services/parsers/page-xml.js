@@ -335,7 +335,7 @@ class PageXMLParser {
     mapConfidence(conf) {
         if (conf === null || conf === undefined) return 'likely';
 
-        const numConf = parseFloat(conf);
+        const numConf = parseFloat(String(conf));
         if (isNaN(numConf)) return 'likely';
 
         // Normalize if percentage
@@ -384,15 +384,6 @@ class PageXMLParser {
 export const pageXMLParser = new PageXMLParser();
 
 /**
- * Initialize PAGE-XML event listener
- */
-function initPageXMLHandler() {
-    document.addEventListener('pageXMLLoaded', (event) => {
-        importPageXML(event.detail.content, event.detail.filename);
-    });
-}
-
-/**
  * Import an uploaded PAGE-XML file into the current document. This is the only
  * place that reports the outcome, so a broken file yields one error message
  * and no success message.
@@ -429,32 +420,22 @@ export function importPageXML(content, filename = '') {
         raw: parsed.segments.map(seg => seg.text).join('\n'),
         segments: parsed.segments,
         pageRegions: parsed.regions,
+        pageImage: { filename: parsed.imageFilename, ...parsed.pageDimensions },
         readingOrder: parsed.readingOrder,
         columns: []
     });
 
-    if (parsed.segments.length > 0) {
-        appState.setRegions(parsed.segments.map(seg => ({
-            line: seg.lineNumber,
-            x: seg.bounds.x,
-            y: seg.bounds.y,
-            w: seg.bounds.width,
-            h: seg.bounds.height
-        })));
-    }
+    appState.setRegions(parsed.segments.map(seg => ({
+        line: seg.lineNumber,
+        x: seg.bounds.x,
+        y: seg.bounds.y,
+        w: seg.bounds.width,
+        h: seg.bounds.height
+    })));
 
     appState.data.meta.pageXML = parsed.metadata;
     dialogManager?.showToast(t('toast.loadedPageXML', { name: filename }), 'success');
     return true;
-}
-
-// Auto-initialize
-if (typeof document !== 'undefined') {
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initPageXMLHandler);
-    } else {
-        initPageXMLHandler();
-    }
 }
 
 export { PageXMLParser };

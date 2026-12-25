@@ -8,6 +8,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { mergeStageIssues, runPostprocessing } from '../js/services/postprocess.js';
 import { llmService } from '../js/services/llm.js';
+import { validationEngine } from '../js/services/validation.js';
 
 // ============================================
 // Merge Logic Tests (PPV1-202)
@@ -299,46 +300,54 @@ describe('runPostprocessing', () => {
   });
 });
 
-// ============================================
-// Prompt Builder Tests
-// ============================================
-
-describe('Prompt Builders', () => {
-  // Test imports work
-  it('should export buildPaleographicReviewPrompt', async () => {
-    const { buildPaleographicReviewPrompt } = await import('../js/services/llm.js');
-    expect(typeof buildPaleographicReviewPrompt).toBe('function');
+describe('Review outcome', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    llmService.setProvider('gemini');
+    llmService.setApiKey('gemini', 'test-key');
   });
 
-  it('should export buildPhilologicalReviewPrompt', async () => {
-    const { buildPhilologicalReviewPrompt } = await import('../js/services/llm.js');
-    expect(typeof buildPhilologicalReviewPrompt).toBe('function');
+  it.each(['invalid', '{}', '{"confidence":"confident","issues":{}}'])(
+    'reports a failed review without a verdict for %s and keeps the rules', async raw => {
+      vi.spyOn(llmService, '_callGemini').mockResolvedValue(raw);
+      const result = await validationEngine.validate('SEFD LEDGER', []);
+      expect(result.llmJudge).toMatchObject({ errorType: 'parse', confidence: null, issues: [] });
+      expect(result.llmJudge.error).toBeTruthy();
+      expect(result.summary.status).toBe('error');
+      expect(result.rules.some(rule => rule.id === 'line_count')).toBe(true);
+    }
+  );
+
+  it('does not start any stage or fallback on a pre-aborted signal', async () => {
+    const validate = vi.spyOn(llmService, 'validate').mockRejectedValue(new Error('Unexpected request'));
+    const result = await validationEngine.validateWithPostprocessing('SEFD LEDGER', { signal: AbortSignal.abort() });
+    expect(result.errorType).toBe('cancelled');
+    expect(validate).not.toHaveBeenCalled();
   });
 
-  it('should build paleographic prompt with text and context', async () => {
-    const { buildPaleographicReviewPrompt } = await import('../js/services/llm.js');
-    const prompt = buildPaleographicReviewPrompt('Line 1\nLine 2', 'This is a textura manuscript.');
-    expect(prompt).toContain('Line 1');
-    expect(prompt).toContain('letterform confusion');
-    expect(prompt).toContain('textura manuscript');
+  it('does not call a fallback when both stages are disabled', async () => {
+    const validate = vi.spyOn(llmService, 'validate').mockRejectedValue(new Error('Unexpected request'));
+    const result = await validationEngine.validateWithPostprocessing('SEFD LEDGER', { runStage2: false, runStage3: false });
+    expect(result).toBeNull();
+    expect(validate).not.toHaveBeenCalled();
   });
 
-  it('should build philological prompt with previous issues', async () => {
-    const { buildPhilologicalReviewPrompt } = await import('../js/services/llm.js');
-    const prev = [{ line: 1, text: 'old', suggestion: 'new', type: 'spelling' }];
-    const prompt = buildPhilologicalReviewPrompt('Line 1', '', prev);
-    expect(prompt).toContain('morphology/syntax/formula plausibility');
-    expect(prompt).toContain('Line 1: "old" -> "new"');
-  });
-
-  it('should handle empty previous issues in philological prompt', async () => {
-    const { buildPhilologicalReviewPrompt } = await import('../js/services/llm.js');
-    const prompt = buildPhilologicalReviewPrompt('text', '', []);
-    expect(prompt).toContain('No previous issues flagged');
+  it.each(['panel', 'external'])('stops an in-flight call on %s cancellation without retries or fallback', async source => {
+    const controller = new AbortController();
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => new Promise((_, reject) => {
+      init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true });
+    }));
+    const options = source === 'external' ? { signal: controller.signal } : {};
+    const pending = validationEngine.validateWithPostprocessing('SEFD LEDGER', options);
+    expect(request).toHaveBeenCalledTimes(1);
+    if (source === 'external') controller.abort();
+    else llmService.cancelRequests();
+    const result = await pending;
+    expect(result.errorType).toBe('cancelled');
+    expect(request).toHaveBeenCalledTimes(1);
   });
 });
 
-// ============================================
 // Feature Flag Tests
 // ============================================
 

@@ -112,6 +112,7 @@ function startDrag(handle, startY) {
     const aboveIdx = Number(handle.dataset.aboveIdx);
     const belowIdx = Number(handle.dataset.belowIdx);
     const containerHeight = container.clientHeight;
+    if (!containerHeight) return;
     const startRatios = [...ratios];
 
     const visibleIndices = sections.map((s, i) => s.hidden ? -1 : i).filter(i => i >= 0);
@@ -190,6 +191,7 @@ function onKeydown(e) {
     const aboveIdx = Number(handle.dataset.aboveIdx);
     const belowIdx = Number(handle.dataset.belowIdx);
     const containerHeight = container.clientHeight;
+    if (!containerHeight) return;
     const visibleIndices = sections.map((s, i) => s.hidden ? -1 : i).filter(i => i >= 0);
     const totalRatio = visibleIndices.reduce((sum, i) => sum + ratios[i], 0);
     const dRatio = (dy / containerHeight) * totalRatio;
@@ -227,7 +229,7 @@ export function initValidationResize() {
     ];
     if (sections.some(s => !s)) return;
 
-    handles = [...container.querySelectorAll('.validation-resize-handle')];
+    handles = [...container.querySelectorAll('.validation-resize-handle')].filter(el => el instanceof HTMLElement);
     if (handles.length < 2) return;
 
     ratios = loadRatios();
@@ -255,8 +257,8 @@ export function initValidationResize() {
         observer.observe(section, { attributes: true, attributeFilter: ['hidden'] });
     }
 
-    // Initial state
     updateHandleVisibility();
+    applyRatios();
 
     // Reapply on window resize
     window.addEventListener('resize', applyRatios);

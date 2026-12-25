@@ -9,25 +9,19 @@ import { initViewer } from './viewer.js';
 import { initEditor } from './editor.js';
 import { dialogManager } from './components/dialogs.js';
 import { uploadManager } from './components/upload.js';
-// eslint-disable-next-line no-unused-vars -- side-effect: registers DOM event listeners
-import { transcriptionManager } from './components/transcription.js';
-// eslint-disable-next-line no-unused-vars -- side-effect: registers DOM event listeners
-import { descriptionManager } from './components/description.js';
+import './components/transcription.js';
+import './components/description.js';
 import { validationPanel } from './components/validation.js';
-// eslint-disable-next-line no-unused-vars -- side-effect: registers DOM event listeners
-import { contextManager } from './components/context.js';
-// eslint-disable-next-line no-unused-vars -- side-effect: auto-init thinking panel
-import { thinkingPanel } from './components/thinking.js';
+import './components/context.js';
+import './components/thinking.js';
 
 // Services
 import { storage } from './services/storage.js';
 import { llmService } from './services/llm.js';
 import { exportService } from './services/export.js';
-// eslint-disable-next-line no-unused-vars -- side-effect: registers pageXMLLoaded handler
-import { pageXMLParser } from './services/parsers/page-xml.js';
 import { samplesService } from './services/samples.js';
 import { appState, migrateTranscriptionRules } from './state.js';
-import { show, hide } from './utils/dom.js';
+import { show, hide, setDisabled } from './utils/dom.js';
 import { escapeHtml } from './utils/textFormatting.js';
 // Side-effect import: initializes tooltip positioning
 import './utils/tooltips.js';
@@ -112,12 +106,9 @@ async function initApp() {
             state.pages?.length > 0
         );
         const hasExportable = hasDoc || Boolean(state.transcription?.raw?.trim());
-        const btnTranscribe = document.getElementById('btnTranscribe');
-        const btnDescribe = document.getElementById('btnDescribe');
-        const btnExport = document.getElementById('btnExport');
-        if (btnTranscribe) btnTranscribe.disabled = !hasDoc;
-        if (btnDescribe) btnDescribe.disabled = !hasDoc;
-        if (btnExport) btnExport.disabled = !hasExportable;
+        setDisabled('btnTranscribe', !hasDoc);
+        setDisabled('btnDescribe', !hasDoc);
+        setDisabled('btnExport', !hasExportable);
     };
     for (const event of ['sessionCleared', 'sessionRestored', 'documentLoaded']) {
         appState.addEventListener(event, () => hide('demoIndicator'));
@@ -142,13 +133,13 @@ async function initApp() {
 
     // Toast event handler - allows modules to show toasts without importing dialogManager
     appState.addEventListener('toastRequested', (event) => {
-        const { message, type, duration } = event.detail;
+        const { message, type, duration } = /** @type {CustomEvent} */ (event).detail;
         dialogManager.showToast(message, type, duration);
     });
 
     // Export event handler
     document.addEventListener('exportRequested', (event) => {
-        const { format, includeValidation, includeMetadata } = event.detail;
+        const { format, includeValidation, includeMetadata } = /** @type {CustomEvent} */ (event).detail;
         try {
             const result = exportService.exportAndDownload(format, {
                 includeValidation,
@@ -297,7 +288,7 @@ async function showWelcomeOverlay(projects) {
         `;
 
         const closeOverlay = () => {
-            const checkbox = dialog.querySelector('#welcomeDontShow');
+            const checkbox = /** @type {HTMLInputElement} */ (dialog.querySelector('#welcomeDontShow'));
             if (checkbox?.checked) {
                 storage.saveSettings({ welcome_dismissed: true });
             }
@@ -307,7 +298,8 @@ async function showWelcomeOverlay(projects) {
         };
 
         dialog.addEventListener('click', async (e) => {
-            const action = e.target.closest('[data-action]')?.dataset.action;
+            if (!(e.target instanceof Element)) return;
+            const action = e.target.closest('[data-action]')?.getAttribute('data-action');
             if (!action) return;
 
             if (action === 'new-project') {
@@ -517,6 +509,7 @@ async function showProjectListDialog(projects) {
 
         // Handle project card click (load project)
         dialog.addEventListener('click', async (e) => {
+            if (!(e.target instanceof Element)) return;
             const card = e.target.closest('.project-card');
             const renameBtn = e.target.closest('.project-rename-btn');
             const deleteBtn = e.target.closest('.project-delete-btn');
@@ -524,14 +517,14 @@ async function showProjectListDialog(projects) {
 
             if (rulesBtn) {
                 e.stopPropagation();
-                const projectId = rulesBtn.dataset.rules;
+                const projectId = rulesBtn.getAttribute('data-rules');
                 await showProjectRulesDialog(projectId);
                 return;
             }
 
             if (deleteBtn) {
                 e.stopPropagation();
-                const projectId = deleteBtn.dataset.delete;
+                const projectId = deleteBtn.getAttribute('data-delete');
                 const projectCard = deleteBtn.closest('.project-card');
                 const projectName = projectCard?.querySelector('.project-card-name')?.textContent || 'this project';
 
@@ -544,7 +537,12 @@ async function showProjectListDialog(projects) {
                 );
 
                 if (confirmed) {
-                    await storage.deleteProject(projectId);
+                    try {
+                        await appState.deleteProject(projectId);
+                    } catch {
+                        dialogManager.showToast(t('toast.deletionError'), 'error');
+                        return;
+                    }
                     projectCard.remove();
                     // If no more projects, close dialog
                     if (dialog.querySelectorAll('.project-card').length === 0) {
@@ -558,7 +556,7 @@ async function showProjectListDialog(projects) {
 
             if (renameBtn) {
                 e.stopPropagation();
-                const projectId = renameBtn.dataset.rename;
+                const projectId = renameBtn.getAttribute('data-rename');
                 const projectCard = renameBtn.closest('.project-card');
                 const currentName = projectCard?.querySelector('.project-card-name')?.textContent || '';
 
@@ -583,7 +581,7 @@ async function showProjectListDialog(projects) {
             }
 
             if (card && !renameBtn && !deleteBtn) {
-                const projectId = card.dataset.projectId;
+                const projectId = card.getAttribute('data-project-id');
                 dialog.close();
                 dialog.remove();
                 await appState.restoreSession(projectId);
@@ -593,7 +591,8 @@ async function showProjectListDialog(projects) {
                 return;
             }
 
-            const action = e.target.dataset?.action;
+            if (!(e.target instanceof HTMLElement)) return;
+            const action = e.target.dataset.action;
             if (action === 'new') {
                 dialog.close();
                 dialog.remove();
@@ -720,14 +719,17 @@ async function showProjectRulesDialog(projectId) {
     mdFileInput.style.display = 'none';
     dialog.appendChild(mdFileInput);
 
+    const textarea = /** @type {HTMLTextAreaElement} */ (dialog.querySelector('#rulesTranscriptionMd'));
+    const preview = /** @type {HTMLDivElement} */ (dialog.querySelector('#rulesTranscriptionPreview'));
     const collectRules = () => ({
         transcription: {
-            markdown: dialog.querySelector('#rulesTranscriptionMd').value.trim()
+            markdown: textarea.value.trim()
         }
     });
 
     dialog.addEventListener('click', async (e) => {
-        const action = e.target.dataset?.action;
+        if (!(e.target instanceof HTMLElement)) return;
+        const action = e.target.dataset.action;
         if (!action) return;
 
         if (action === 'save') {
@@ -753,8 +755,6 @@ async function showProjectRulesDialog(projectId) {
         } else if (action === 'upload-md') {
             mdFileInput.click();
         } else if (action === 'toggle-preview') {
-            const textarea = dialog.querySelector('#rulesTranscriptionMd');
-            const preview = dialog.querySelector('#rulesTranscriptionPreview');
             const toggleBtn = e.target;
             if (preview.style.display === 'none') {
                 preview.innerHTML = renderSimpleMarkdown(textarea.value);
@@ -782,7 +782,7 @@ async function showProjectRulesDialog(projectId) {
             // only the transcription rules are taken over
             if (imported.transcription) {
                 const migrated = migrateTranscriptionRules(imported.transcription);
-                dialog.querySelector('#rulesTranscriptionMd').value = migrated.markdown;
+                textarea.value = migrated.markdown;
             }
             dialogManager.showToast(t('dialog.rules.importSuccess'), 'success');
         } catch (err) {
@@ -795,7 +795,7 @@ async function showProjectRulesDialog(projectId) {
         const file = mdFileInput.files?.[0];
         if (!file) return;
         const text = await file.text();
-        dialog.querySelector('#rulesTranscriptionMd').value = text;
+        textarea.value = text;
         dialogManager.showToast(t('dialog.rules.mdImported'), 'success');
         mdFileInput.value = '';
     });
@@ -834,7 +834,8 @@ async function openProjectList() {
         await appState.saveSessionNow();
     } catch (error) {
         console.warn('[Main] Could not save session before opening project list:', error);
-        dialogManager.showToast(t('toast.saveFailed'), 'warning');
+        dialogManager.showToast(t(error.name === 'SessionConflictError' ? 'toast.sessionConflict' : 'toast.saveFailed'), 'error');
+        return;
     }
 
     let projects;
@@ -871,7 +872,7 @@ function initProjectButtons() {
  */
 function formatSessionTime(date) {
     const now = new Date();
-    const diffMs = now - date;
+    const diffMs = now.getTime() - date.getTime();
     const diffMins = Math.floor(diffMs / 60000);
     const diffHours = Math.floor(diffMs / 3600000);
     const diffDays = Math.floor(diffMs / 86400000);
@@ -1049,7 +1050,7 @@ async function initSamplesMenu() {
         samplesMenu?.classList.add('visible');
         // The menu fades in via a visibility transition and takes focus only
         // once visible; keyboard users then continue in the list
-        setTimeout(() => samplesMenu?.querySelector('.samples-menu-item')?.focus(), 250);
+        setTimeout(() => samplesMenu?.querySelector('button')?.focus(), 250);
     });
     document.getElementById('emptyLoadIIIF')?.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1068,10 +1069,11 @@ async function initSamplesMenu() {
     samplesMenu?.addEventListener('click', async (e) => {
         e.stopPropagation();
 
+        if (!(e.target instanceof Element)) return;
         const item = e.target.closest('.samples-menu-item');
         if (!item) return;
 
-        const sampleId = item.dataset.sampleId;
+        const sampleId = item.getAttribute('data-sample-id');
         samplesMenu.classList.remove('visible');
         uploadDropdown?.classList.remove('open');
 
@@ -1084,8 +1086,6 @@ async function loadDemo(sampleId) {
         dialogManager.showToast(t('toast.loadingSample'), 'info');
         const sample = await samplesService.loadSample(sampleId);
 
-        // Mark as demo and show indicator
-        appState.isDemo = true;
         show('demoIndicator');
 
         dialogManager.showToast(t('toast.loadedSample', { name: sample.name }), 'success');
@@ -1115,8 +1115,7 @@ function initGuidedWorkflow() {
         updateWorkflowStep(3, 'active');
     });
 
-    appState.addEventListener('descriptionComplete', (event) => {
-        console.log('[Main] Description complete:', event.detail.provider);
+    appState.addEventListener('descriptionComplete', () => {
         updateWorkflowStep(3, 'completed');
         updateWorkflowStep(4, 'active');
     });
@@ -1129,7 +1128,7 @@ function initGuidedWorkflow() {
             updateWorkflowStep(2, 'completed');
             if (state.description?.raw) {
                 updateWorkflowStep(3, 'completed');
-                if (state.validation?.status === 'complete') {
+                if (state.validation?.status === 'complete' && !state.validation.llmJudge?.error) {
                     updateWorkflowStep(4, 'completed');
                     updateWorkflowStep(5, 'active');
                 } else {
@@ -1142,22 +1141,22 @@ function initGuidedWorkflow() {
     });
 
     appState.addEventListener('validationComplete', () => {
+        if (appState.getState().validation.llmJudge?.error) {
+            updateWorkflowStep(5, '');
+            updateWorkflowStep(4, 'active');
+            return;
+        }
         updateWorkflowStep(4, 'completed');
         updateWorkflowStep(5, 'active');
     });
 
-    // Keep export step visible as the current action after edits
-    appState.addEventListener('segmentUpdated', () => {
-        const validateStep = document.querySelector('.workflow-step[data-step="4"]');
-        if (validateStep?.classList.contains('completed')) {
-            updateWorkflowStep(5, 'active');
+    appState.addEventListener('sessionCleared', () => {
+        for (let step = 1; step <= 5; step++) {
+            updateWorkflowStep(step, step === 1 ? 'active' : '');
         }
     });
 }
 
-/**
- * Update workflow step state
- */
 /**
  * After a PAGE-XML export, name the lines written without Coords. The export
  * invents no geometry, so such a file is not schema-valid and tools like

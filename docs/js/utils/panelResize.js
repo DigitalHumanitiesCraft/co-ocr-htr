@@ -196,12 +196,12 @@ export function initPanelResize() {
     container = document.querySelector('.app-container');
     if (!container) return;
 
-    handles = [...container.querySelectorAll('.panel-resize-handle')];
+    handles = [...container.querySelectorAll('.panel-resize-handle')].filter(el => el instanceof HTMLElement);
     panels = [
         container.querySelector('.panel-col-1'),
         container.querySelector('.panel-col-2'),
         container.querySelector('.panel-col-3')
-    ].filter(Boolean);
+    ].filter(el => el instanceof HTMLElement);
 
     if (panels.length < 3 || handles.length < 2) return;
 

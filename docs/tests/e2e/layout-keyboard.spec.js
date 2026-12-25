@@ -16,13 +16,16 @@ async function openApp(page) {
 test('Validate button is visible at 1100 px width', async ({ page }) => {
     await page.setViewportSize({ width: 1100, height: 800 });
     await openApp(page);
-    await expect(page.locator('#btnValidate')).toBeVisible();
+    await expect(page.locator('#btnValidate')).toBeInViewport({ ratio: 1 });
 });
 
 test('export format radios take keyboard focus and arrow keys change the format', async ({ page }) => {
     await page.setViewportSize({ width: 1400, height: 900 });
     await openApp(page);
-    await page.evaluate(() => document.getElementById('exportDialog').showModal());
+    await page.locator('#emptyLoadDemo').click();
+    await page.locator('[data-sample-id="seed-ledger"]').click();
+    await expect(page.locator('#transcriptionText')).toHaveValue(/^SEFD LEDGER/);
+    await page.locator('#btnExport').click();
 
     const txt = page.locator('input[name="exportFormat"][value="txt"]');
     await txt.focus();

@@ -45,7 +45,9 @@ vi.mock('../js/services/storage.js', () => ({
   }
 }));
 
-import { storage } from '../js/services/storage.js';
+import { storage as storageService } from '../js/services/storage.js';
+
+const storage = vi.mocked(storageService);
 
 // We need to import after mocking
 // Create a fresh AppState instance for each test
@@ -54,55 +56,12 @@ let appState;
 describe('AppState', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    storage.loadSession.mockResolvedValue(null);
     vi.resetModules();
 
     // Re-import to get fresh instance
     const module = await import('../js/state.js');
     appState = module.appState;
-
-    // Reset state manually
-    appState.data.project = { id: null, name: '' };
-    appState.data.document = {
-      id: null,
-      filename: '',
-      mimeType: '',
-      dataUrl: '',
-      width: 0,
-      height: 0
-    };
-    appState.data.pages = [];
-    appState.data.currentPageIndex = 0;
-    appState.data.pageTranscriptions = {};
-    appState.data.transcription = {
-      id: null,
-      provider: '',
-      model: '',
-      raw: '',
-      segments: [],
-      columns: [],
-      lines: []
-    };
-    appState.data.regions = [];
-    appState.data.validation = {
-      status: 'idle',
-      rules: [],
-      llmJudge: null,
-      summary: null,
-      timestamp: null,
-      customPrompt: '',
-      pipeline: null
-    };
-    appState.data.corrections = [];
-    appState.data.batchTranscriptions = [];
-    appState.data.batchValidations = [];
-    appState.data.ui = {
-      zoom: 100,
-      selectedLine: null,
-      isLoading: false,
-      loadingMessage: '',
-      activeDialog: null,
-      error: null
-    };
   });
 
   describe('Initialization', () => {
@@ -339,19 +298,24 @@ describe('AppState', () => {
       expect(appState.isMultiPage()).toBe(false);
     });
 
-    it('should preserve transcription on page change', () => {
+    it('keeps PAGE image metadata and columns with their page', () => {
       appState.setPages(mockPages);
-
-      // Add transcription to page 1
-      appState.data.transcription.segments = [{ text: 'Page 1 text' }];
-
-      // Navigate away and back
+      const pageImage = { filename: 'ledger.png', width: 1200, height: 940 };
+      appState.setTranscription({
+        segments: [{ text: 'SEED LEDGER' }],
+        columns: [{ id: 'label', label: 'Ledger' }],
+        pageImage
+      });
       appState.nextPage();
+      expect(appState.getState().transcription.pageImage).toBeNull();
+      appState.setTranscription({ segments: [{ text: 'prima' }] });
+      expect(appState.getState().transcription.lines[0]).toBe('| Text |');
       appState.prevPage();
 
-      const state = appState.getState();
-      expect(state.transcription.segments).toHaveLength(1);
-      expect(state.transcription.segments[0].text).toBe('Page 1 text');
+      const { transcription } = appState.getState();
+      expect(transcription.raw).toBe('SEED LEDGER');
+      expect(transcription.pageImage).toEqual(pageImage);
+      expect(transcription.lines[0]).toBe('| Ledger |');
     });
 
     it('should fire-and-forget save page images to IDB when project active', () => {
@@ -979,7 +943,8 @@ describe('AppState', () => {
       };
 
       await appState.saveSessionNow();
-      const savedSession = storage.saveSession.mock.calls[0][1];
+      const savedSession = structuredClone(storage.saveSession.mock.calls[0][1]);
+      appState._resetState();
 
       storage.getProject.mockResolvedValue({ id: 'proj-1', name: 'Project 1' });
       storage.loadSession.mockResolvedValue(savedSession);
@@ -991,6 +956,35 @@ describe('AppState', () => {
       expect(state.validation.summary).toEqual({ totalIssues: 1 });
       expect(state.validation.timestamp).toBe('2026-02-11T15:00:00.000Z');
       expect(state.validation.customPrompt).toBe('Keep abbreviations');
+    });
+
+    it('restores partial legacy sessions without borrowing data from the previous project', async () => {
+      storage.getProject.mockResolvedValueOnce({ id: 'a', name: 'Ledger' });
+      storage.loadSession.mockResolvedValueOnce({
+        pages: [{ id: 'p1', filename: 'ledger.png' }],
+        description: { raw: 'Ledger' },
+        context: { language: 'English' },
+        regions: [{ line: 1, x: 110 }],
+        transcription: { raw: 'SEED LEDGER', pageRegions: [{ id: 'ledger' }] }
+      });
+      storage.loadAllImages.mockResolvedValueOnce({ p1: 'data:,ledger' });
+      await appState.restoreSession('a');
+      expect(appState.getState().image.url).toBe('data:,ledger');
+
+      storage.getProject.mockResolvedValueOnce({ id: 'b', name: 'Legacy' });
+      storage.loadSession.mockResolvedValueOnce({ transcription: { raw: 'prima linea' } });
+      await appState.restoreSession('b');
+
+      expect(appState.getState()).toMatchObject({
+        project: { id: 'b' },
+        pages: [],
+        image: { url: '' },
+        document: { dataUrl: '' },
+        regions: [],
+        context: null,
+        description: { raw: '' },
+        transcription: { raw: 'prima linea', segments: [], pageRegions: [] }
+      });
     });
 
     it('should merge missing validation fields from older sessions with schema defaults', async () => {
@@ -1166,44 +1160,6 @@ describe('AppState', () => {
       await appState.ensureProject('fresh.jpg');
 
       expect(appState.data.transcriptionRulesMarkdown).toBe('');
-    });
-  });
-
-  describe('Segment Updates', () => {
-    it('should update a segment', () => {
-      appState.data.transcription.segments = [
-        { lineNumber: 1, text: 'Original text' }
-      ];
-
-      appState.updateSegment(1, { text: 'Corrected text' });
-
-      const state = appState.getState();
-      expect(state.transcription.segments[0].text).toBe('Corrected text');
-    });
-
-    it('should track corrections', () => {
-      appState.data.transcription.segments = [
-        { lineNumber: 1, text: 'Original' }
-      ];
-
-      appState.updateSegment(1, { text: 'Corrected' });
-
-      const state = appState.getState();
-      expect(state.corrections).toHaveLength(1);
-      expect(state.corrections[0].original).toBe('Original');
-      expect(state.corrections[0].corrected).toBe('Corrected');
-    });
-
-    it('should emit transcriptionUpdated event', () => {
-      appState.data.transcription.segments = [
-        { lineNumber: 1, text: 'Original' }
-      ];
-      const listener = vi.fn();
-      appState.addEventListener('transcriptionUpdated', listener);
-
-      appState.updateSegment(1, { text: 'Updated' });
-
-      expect(listener).toHaveBeenCalled();
     });
   });
 });

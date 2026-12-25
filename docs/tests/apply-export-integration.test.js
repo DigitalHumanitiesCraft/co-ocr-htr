@@ -1,87 +1,34 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-const state = {
-  document: {
-    filename: 'integration-test.jpg',
-    mimeType: 'image/jpeg',
-    width: 1000,
-    height: 1500
-  },
-  image: {
-    naturalWidth: 1000,
-    naturalHeight: 1500
-  },
-  transcription: {
-    provider: 'gemini',
-    model: 'gemini-3-flash-preview',
-    raw: 'prima linea\nsecunda linea',
-    segments: [
-      { lineNumber: 1, text: 'prima linea' },
-      { lineNumber: 2, text: 'secunda linea' }
-    ],
-    columns: [],
-    lines: []
-  },
-  regions: [],
-  validation: { status: 'idle', rules: [] },
-  description: { raw: '' }
-};
-
-vi.mock('../js/state.js', () => ({
-  appState: {
-    addEventListener: vi.fn(),
-    getState: vi.fn(() => state),
-    setSelection: vi.fn(),
-    setTranscriptionRaw: vi.fn((text, options = {}) => {
-      state.transcription.raw = text;
-      if (options.syncSegments) {
-        const previousSegments = state.transcription.segments || [];
-        state.transcription.segments = text.split('\n').map((lineText, index) => ({
-          ...previousSegments[index],
-          lineNumber: index + 1,
-          text: lineText
-        }));
-      }
-    })
-  }
-}));
-
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { appState } from '../js/state.js';
+import { storage } from '../js/services/storage.js';
 import { applySuggestionAtLine, initEditor } from '../js/editor.js';
 import { ExportService } from '../js/services/export.js';
+import { importPageXML, PageXMLParser } from '../js/services/parsers/page-xml.js';
 
-describe('Apply to export integration', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    state.transcription.raw = 'prima linea\nsecunda linea';
-    state.transcription.segments = [
-      { lineNumber: 1, text: 'prima linea' },
-      { lineNumber: 2, text: 'secunda linea' }
-    ];
+it('keeps both source lines in the export when a correction repeats the next reading', () => {
+  storage.saveSettings({ autoSave: false });
+  document.body.innerHTML = '<div id="editorContent"></div>';
+  initEditor();
+  const xml = readFileSync('samples/example/ledger.xml', 'utf8');
+  expect(importPageXML(xml)).toBe(true);
+  const parser = new PageXMLParser();
+  const original = parser.parse(xml).segments;
+  const lines = original.map(segment => segment.text);
+  const boxes = structuredClone(appState.getState().regions);
+  expect(applySuggestionAtLine({
+    line: 1, sourceText: lines[0], suggestion: lines[1]
+  }).status).toBe('applied');
+  lines[0] = lines[1];
 
-    document.body.innerHTML = `
-      <button id="btnUndo" disabled>Undo</button>
-      <button id="btnRedo" disabled>Redo</button>
-      <div id="editorContent"></div>
-    `;
-
-    initEditor();
-  });
-
-  it('exports corrected content after apply suggestion', () => {
-    const applyResult = applySuggestionAtLine({
-      line: 2,
-      sourceText: 'secunda',
-      suggestion: 'secvnda'
-    });
-
-    expect(applyResult.status).toBe('applied');
-
-    const service = new ExportService();
-    const txtExport = service.export('txt');
-    const jsonExport = JSON.parse(service.export('json').content);
-
-    expect(txtExport.content).toBe('prima linea\nsecvnda linea');
-    expect(jsonExport.transcription.raw).toBe('prima linea\nsecvnda linea');
-    expect(jsonExport.transcription.segments[1].text).toBe('secvnda linea');
-  });
+  const service = new ExportService();
+  expect(service.export('txt').content).toBe(lines.join('\n'));
+  const { transcription } = JSON.parse(service.export('json').content);
+  expect(transcription.raw).toBe(lines.join('\n'));
+  expect(transcription.segments.map(segment => segment.text)).toEqual(lines);
+  const exported = parser.parse(service.export('xml').content).segments;
+  expect(exported.map(segment => segment.text)).toEqual(lines);
+  const layout = ({ id, polygon, baseline, regionId }) => ({ id, polygon, baseline, regionId });
+  expect(exported.map(layout)).toEqual(original.map(layout));
+  expect(appState.getState().regions).toEqual(boxes);
 });

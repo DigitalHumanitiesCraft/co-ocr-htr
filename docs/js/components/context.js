@@ -30,8 +30,8 @@ class ContextManager {
      * Bind a select element to show/hide its custom text input
      */
     _bindCustomToggle(selectId, customId) {
-        const select = getById(selectId);
-        const custom = getById(customId);
+        const select = getById(selectId, HTMLSelectElement);
+        const custom = getById(customId, HTMLInputElement);
         if (!select || !custom) return;
 
         select.addEventListener('change', () => {
@@ -49,11 +49,11 @@ class ContextManager {
      * Populate the context form fields with existing context
      */
     populateForm(context) {
-        const period = getById('contextPeriod');
-        const language = getById('contextLanguage');
-        const description = getById('contextDescription');
-        const century = getById('contextCentury');
-        const knownText = getById('contextKnownText');
+        const period = getById('contextPeriod', HTMLInputElement);
+        const language = getById('contextLanguage', HTMLInputElement);
+        const description = getById('contextDescription', HTMLTextAreaElement);
+        const century = getById('contextCentury', HTMLInputElement);
+        const knownText = getById('contextKnownText', HTMLInputElement);
 
         // Populate select-with-custom fields
         this._populateSelectWithCustom('contextDocType', 'contextDocTypeCustom', context.documentType);
@@ -62,7 +62,7 @@ class ContextManager {
         this._populateSelectWithCustom('contextTextType', 'contextTextTypeCustom', context.textType);
 
         if (period) period.value = context.period || '';
-        if (language) language.value = context.language || '';
+        if (language) language.value = context.language || (Array.isArray(context.languages) ? context.languages.join(', ') : '');
         if (description) description.value = context.description || '';
         if (century) century.value = context.century || '';
         if (knownText) knownText.value = context.knownText || '';
@@ -72,8 +72,8 @@ class ContextManager {
      * Populate a select element, falling back to custom input for non-predefined values
      */
     _populateSelectWithCustom(selectId, customId, value) {
-        const select = getById(selectId);
-        const custom = getById(customId);
+        const select = getById(selectId, HTMLSelectElement);
+        const custom = getById(customId, HTMLInputElement);
         if (!select) return;
 
         if (!value) {
@@ -94,39 +94,14 @@ class ContextManager {
     }
 
     /**
-     * Clear the context form fields
-     */
-    clearForm() {
-        // Clear all select-with-custom fields
-        this._clearSelectWithCustom('contextDocType', 'contextDocTypeCustom');
-        this._clearSelectWithCustom('contextScriptType', 'contextScriptTypeCustom');
-        this._clearSelectWithCustom('contextRegion', 'contextRegionCustom');
-        this._clearSelectWithCustom('contextTextType', 'contextTextTypeCustom');
-
-        // Clear text inputs
-        const fields = ['contextPeriod', 'contextLanguage', 'contextDescription', 'contextCentury', 'contextKnownText'];
-        for (const id of fields) {
-            const el = getById(id);
-            if (el) el.value = '';
-        }
-    }
-
-    _clearSelectWithCustom(selectId, customId) {
-        const select = getById(selectId);
-        const custom = getById(customId);
-        if (select) select.value = '';
-        if (custom) { custom.value = ''; custom.style.display = 'none'; }
-    }
-
-    /**
      * Save context from form fields (called from transcription dialog)
      */
     saveContextSilent() {
-        const period = getById('contextPeriod')?.value || '';
-        const language = getById('contextLanguage')?.value || '';
-        const description = getById('contextDescription')?.value || '';
-        const century = getById('contextCentury')?.value || '';
-        const knownText = getById('contextKnownText')?.value || '';
+        const period = getById('contextPeriod', HTMLInputElement)?.value || '';
+        const language = getById('contextLanguage', HTMLInputElement)?.value || '';
+        const description = getById('contextDescription', HTMLTextAreaElement)?.value || '';
+        const century = getById('contextCentury', HTMLInputElement)?.value || '';
+        const knownText = getById('contextKnownText', HTMLInputElement)?.value || '';
 
         // Read select-with-custom fields
         const docType = this._readSelectWithCustom('contextDocType', 'contextDocTypeCustom');
@@ -139,7 +114,6 @@ class ContextManager {
             ? language.split(/[,;]+/).map(l => l.trim().toLowerCase()).filter(Boolean)
             : [];
 
-        // Only save if any context was provided
         if (docType || period || language || description || scriptType || century || region || textType || knownText) {
             appState.setDocumentContext({
                 documentType: docType,
@@ -153,6 +127,8 @@ class ContextManager {
                 textType,
                 knownText
             });
+        } else if (appState.getDocumentContext()) {
+            appState.clearDocumentContext();
         }
     }
 
@@ -160,8 +136,8 @@ class ContextManager {
      * Read value from a select element, using custom input if "custom" is selected
      */
     _readSelectWithCustom(selectId, customId) {
-        const select = getById(selectId);
-        const custom = getById(customId);
+        const select = getById(selectId, HTMLSelectElement);
+        const custom = getById(customId, HTMLInputElement);
         let value = select?.value || '';
         if (value === 'custom' && custom) {
             value = custom.value.trim() || '';

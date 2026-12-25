@@ -5,14 +5,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ExportService } from '../js/services/export.js';
 
-// Mock appState module
-vi.mock('../js/state.js', () => ({
-  appState: {
-    getState: vi.fn()
-  }
-}));
-
-import { appState } from '../js/state.js';
+const getState = vi.hoisted(() => vi.fn());
+vi.mock('../js/state.js', () => ({ appState: { getState } }));
 
 describe('ExportService', () => {
   let service;
@@ -58,7 +52,7 @@ describe('ExportService', () => {
       }
     };
 
-    appState.getState.mockReturnValue(mockState);
+    getState.mockReturnValue(mockState);
   });
 
   describe('Supported Formats', () => {
@@ -73,7 +67,7 @@ describe('ExportService', () => {
 
   describe('Export Validation', () => {
     it('should throw error if no transcription data', () => {
-      appState.getState.mockReturnValue({
+      getState.mockReturnValue({
         transcription: { segments: [], lines: [] }
       });
 
@@ -100,7 +94,6 @@ describe('ExportService', () => {
       mockState.transcription.segments = [
         { lineNumber: 1, text: 'Test', fields: { date: '1.5.1850', name: 'Müller', amount: '5 Taler' } }
       ];
-      appState.getState.mockReturnValue(mockState);
 
       const result = service.export('txt');
       expect(result.content).toContain('1.5.1850');
@@ -114,7 +107,6 @@ describe('ExportService', () => {
         { lineNumber: 1, text: 'Old line 1' },
         { lineNumber: 2, text: 'Old line 2' }
       ];
-      appState.getState.mockReturnValue(mockState);
 
       const result = service.export('txt');
       expect(result.content).toBe('Corrected line 1\nCorrected line 2');
@@ -187,7 +179,6 @@ describe('ExportService', () => {
         stage3: { status: 'success', duration: 800 },
         duration: 2000
       };
-      appState.getState.mockReturnValue(mockState);
 
       const result = service.export('md', { includeValidation: true });
       expect(result.content).toContain('**Pipeline:** Paleographic + Philological review');
@@ -199,7 +190,6 @@ describe('ExportService', () => {
         stage3: 'success',
         duration: 1800
       };
-      appState.getState.mockReturnValue(mockState);
 
       const result = service.export('md', { includeValidation: true });
       expect(result.content).toContain('**Pipeline:** Paleographic + Philological review');
@@ -300,7 +290,6 @@ describe('ExportService', () => {
       mockState.transcription.segments = [
         { lineNumber: 1, text: 'vertical\u000Btab', confidence: 'certain' }
       ];
-      appState.getState.mockReturnValue(mockState);
 
       for (const format of ['xml', 'tei']) {
         const { content } = service.export(format);
@@ -354,7 +343,6 @@ describe('ExportService', () => {
       mockState.transcription.segments = [
         { lineNumber: 1, text: 'Müller & Söhne <GmbH>', confidence: 'certain' }
       ];
-      appState.getState.mockReturnValue(mockState);
 
       const result = service.export('xml');
       expect(result.content).toContain('Müller &amp; Söhne &lt;GmbH&gt;');
@@ -389,7 +377,6 @@ describe('ExportService', () => {
 
     it('should fallback to "transcription" if no filename', () => {
       mockState.document.filename = '';
-      appState.getState.mockReturnValue(mockState);
 
       const result = service.export('txt');
       expect(result.filename).toContain('transcription');
@@ -436,10 +423,6 @@ describe('ExportService', () => {
   });
 
   describe('TEI-XML Export', () => {
-    it('should include tei format in supported formats', () => {
-      expect(service.formats).toContain('tei');
-    });
-
     it('should export valid TEI structure', () => {
       const result = service.export('tei');
 
@@ -470,11 +453,11 @@ describe('ExportService', () => {
       expect(result.content).toContain('<title>test-document.jpg</title>');
     });
 
-    it('should include provider info in revisionDesc', () => {
-      const result = service.export('tei');
-
-      expect(result.content).toContain('gemini');
-      expect(result.content).toContain('gemini-3-flash-preview');
+    it('keeps provider and model names as TEI text', () => {
+      mockState.transcription.provider = 'A & B';
+      mockState.transcription.model = '<local>';
+      const doc = new DOMParser().parseFromString(service.export('tei').content, 'application/xml');
+      expect(doc.querySelector('revisionDesc change').textContent).toContain('A & B (<local>)');
     });
 
     it('should number lines with n attribute', () => {
@@ -489,7 +472,6 @@ describe('ExportService', () => {
       mockState.transcription.segments = [
         { text: 'Text with <angle> brackets & ampersand' }
       ];
-      appState.getState.mockReturnValue(mockState);
 
       const result = service.export('tei');
 
@@ -502,7 +484,6 @@ describe('ExportService', () => {
       mockState.transcription.segments = [
         { text: 'Reading with [?] unclear part' }
       ];
-      appState.getState.mockReturnValue(mockState);
 
       const result = service.export('tei');
 
@@ -515,7 +496,6 @@ describe('ExportService', () => {
       mockState.transcription.segments = [
         { lineNumber: 1, text: 'a | b <img src=x onerror=alert(1)>' }
       ];
-      appState.getState.mockReturnValue(mockState);
 
       const row = service.export('md').content.split('\n').find(line => line.startsWith('| 1 |'));
       expect(row).toBe('| 1 | a \\| b &lt;img src=x onerror=alert(1)> |');
@@ -525,7 +505,6 @@ describe('ExportService', () => {
       mockState.transcription.segments = [
         { text: 'The word [reading]? is uncertain' }
       ];
-      appState.getState.mockReturnValue(mockState);
 
       const result = service.export('tei');
 
@@ -537,7 +516,6 @@ describe('ExportService', () => {
       mockState.transcription.segments = [
         { text: 'Text with [illegible] section' }
       ];
-      appState.getState.mockReturnValue(mockState);
 
       const result = service.export('tei');
 
@@ -549,7 +527,6 @@ describe('ExportService', () => {
       mockState.transcription.segments = [
         { text: 'Text with [...] missing' }
       ];
-      appState.getState.mockReturnValue(mockState);
 
       const result = service.export('tei');
 
@@ -561,7 +538,6 @@ describe('ExportService', () => {
       mockState.transcription.segments = [
         { text: 'The [Dr:Doctor] visited' }
       ];
-      appState.getState.mockReturnValue(mockState);
 
       const result = service.export('tei');
 
@@ -580,7 +556,6 @@ describe('ExportService', () => {
     it('should handle empty segments gracefully', () => {
       mockState.transcription.segments = [];
       mockState.transcription.raw = 'Line one\nLine two';
-      appState.getState.mockReturnValue(mockState);
 
       const result = service.export('tei');
 
@@ -624,7 +599,6 @@ describe('ExportService', () => {
         timestamp: '2026-02-11T10:00:00.000Z',
         customPrompt: 'Check for Latin abbreviations'
       };
-      appState.getState.mockReturnValue(mockState);
     });
 
     it('should include summary, timestamp, and customPrompt in JSON export', () => {
@@ -636,6 +610,11 @@ describe('ExportService', () => {
       expect(parsed.validation.customPrompt).toBe('Check for Latin abbreviations');
     });
 
+    it('exports the normalized LLM confidence label', () => {
+      mockState.validation.llmJudge.confidence = 'confident';
+      expect(service.export('md').content).toContain('**High Confidence**');
+    });
+
     it('should show custom prompt as blockquote in Markdown export', () => {
       const result = service.export('md', { includeValidation: true });
 
@@ -645,7 +624,6 @@ describe('ExportService', () => {
 
     it('should not show expert prompt section when customPrompt is empty', () => {
       mockState.validation.customPrompt = '';
-      appState.getState.mockReturnValue(mockState);
 
       const result = service.export('md', { includeValidation: true });
 

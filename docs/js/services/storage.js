@@ -8,6 +8,17 @@ import { IDB_NAME, IDB_VERSION, IDB_STORES, ACTIVE_PROJECT_KEY } from '../utils/
 
 const STORAGE_PREFIX = 'coocr:';
 
+// Sessions saved before revision IDs used timestamps. A clock cannot distinguish
+// two writes in the same millisecond, including concurrent edits in separate tabs.
+const revisionOf = session => session?.revision ?? session?.savedAt ?? null;
+
+class SessionConflictError extends Error {
+  constructor() {
+    super('Project changed or deleted in another tab. Export your edits before reloading.');
+    this.name = 'SessionConflictError';
+  }
+}
+
 // Default settings
 const DEFAULT_SETTINGS = {
   theme: 'dark',
@@ -30,9 +41,9 @@ class StorageService {
     this.prefix = STORAGE_PREFIX;
     this._db = null;
     this._dbPromise = null;
-    // Per project the `savedAt` of the stored session this tab last read or wrote (null for
-    // none), followed by those of its saves still running
+    // Per project, the last revision this tab read or wrote, then its pending saves.
     this._savedStates = new Map();
+    this._knownCopies = new Map();
   }
 
   // ============================================
@@ -51,7 +62,7 @@ class StorageService {
       const request = indexedDB.open(IDB_NAME, IDB_VERSION);
 
       request.onupgradeneeded = (event) => {
-        const db = event.target.result;
+        const db = request.result;
         const oldVersion = event.oldVersion;
 
         // v1: Initial schema
@@ -72,15 +83,15 @@ class StorageService {
         // No structural changes needed; rules stored as a field on the project record.
       };
 
-      request.onsuccess = (event) => {
-        this._db = event.target.result;
+      request.onsuccess = () => {
+        this._db = request.result;
         resolve(this._db);
       };
 
-      request.onerror = (event) => {
-        console.error('[Storage] IndexedDB open failed:', event.target.error);
+      request.onerror = () => {
+        console.error('[Storage] IndexedDB open failed:', request.error);
         this._dbPromise = null;
-        reject(event.target.error);
+        reject(request.error);
       };
     });
 
@@ -102,7 +113,7 @@ class StorageService {
 
       // A request's success event precedes the commit, and a quota error can still abort
       // the transaction afterwards, so only oncomplete means the data is stored
-      tx.oncomplete = () => resolve(request?.result);
+      tx.oncomplete = () => resolve(request ? request.result : undefined);
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
     });
@@ -264,10 +275,16 @@ class StorageService {
    * @returns {Promise<object>}
    */
   async updateProject(id, updates) {
-    const existing = await this.getProject(id);
-    if (!existing) throw new Error(`Project ${id} not found`);
-    const updated = { ...existing, ...updates, updatedAt: new Date().toISOString() };
-    await this._withStore(IDB_STORES.PROJECTS, 'readwrite', (store) => store.put(updated));
+    let updated;
+    await this._withStore(IDB_STORES.PROJECTS, 'readwrite', store => {
+      const current = store.get(id);
+      current.onsuccess = () => {
+        if (!current.result) return;
+        updated = { ...current.result, ...updates, id, updatedAt: new Date().toISOString() };
+        store.put(updated);
+      };
+    });
+    if (!updated) throw new Error(`Project ${id} not found`);
     return updated;
   }
 
@@ -276,12 +293,16 @@ class StorageService {
    * @param {string} id
    */
   async deleteProject(id) {
-    // Delete session
-    await this.clearSession(id);
-    // Delete images
-    await this.deleteImages(id);
-    // Delete project record
-    await this._withStore(IDB_STORES.PROJECTS, 'readwrite', (store) => store.delete(id));
+    // A concurrent save must either finish before deletion or see the missing project.
+    const stores = [IDB_STORES.PROJECTS, IDB_STORES.SESSIONS, IDB_STORES.IMAGES];
+    await this._withStore(stores, 'readwrite', projects => {
+      projects.delete(id);
+      projects.transaction.objectStore(IDB_STORES.SESSIONS).delete(id);
+      this._deleteImages(projects.transaction.objectStore(IDB_STORES.IMAGES), id);
+    });
+    localStorage.removeItem(this._unsavedKey(id));
+    this._knownCopies.delete(id);
+    this._savedStates.delete(id);
 
     // Clear active project if it was the deleted one
     if (this.getActiveProjectId() === id) {
@@ -336,25 +357,37 @@ class StorageService {
    */
   async saveSession(projectId, data, unloading = false) {
     const key = this._unsavedKey(projectId);
-    const record = { projectId, ...data, savedAt: new Date().toISOString() };
+    const record = { ...data, projectId, revision: crypto.randomUUID(), savedAt: new Date().toISOString() };
     const states = () => this._savedStates.get(projectId) ?? [null];
-    this._savedStates.set(projectId, [...states(), record.savedAt]);
+    const basedOn = states();
+    const previous = localStorage.getItem(key);
+    // Two tabs may share a base revision. Only replace a recovery copy this
+    // tab wrote or explicitly loaded, even if the other tab's commit rolled back.
+    if (previous && previous !== this._knownCopies.get(projectId)) throw new SessionConflictError();
+    this._savedStates.set(projectId, [...basedOn, record.revision]);
+    let copy = previous;
     if (unloading) {
       try {
-        localStorage.setItem(key, JSON.stringify({ ...record, basedOn: states() }));
+        const pending = JSON.stringify({ ...record, basedOn });
+        localStorage.setItem(key, pending);
+        this._knownCopies.set(projectId, pending);
+        copy = pending;
       } catch {
         // Larger than the localStorage quota: only the IndexedDB write is left
       }
     }
-    const copy = localStorage.getItem(key);
+    let written = false;
     try {
-      // On pagehide the browser may close before a second transaction starts.
-      // Commit the resume summary with the text, including on recovery.
+      // Check and write in the same transaction so two tabs cannot both win.
       await this._withStore([IDB_STORES.SESSIONS, IDB_STORES.PROJECTS], 'readwrite', store => {
         const projects = store.transaction.objectStore(IDB_STORES.PROJECTS);
         const project = projects.get(projectId);
-        project.onsuccess = () => {
-          if (!project.result) return;
+        const current = store.get(projectId);
+        current.onsuccess = () => {
+          if (!project.result || !basedOn.includes(revisionOf(current.result))) return;
+          const pending = localStorage.getItem(key);
+          if (pending && pending !== this._knownCopies.get(projectId)) return;
+          store.put(record);
           projects.put({
             ...project.result,
             filename: record.document?.filename || record.pages?.[0]?.filename || '',
@@ -363,17 +396,26 @@ class StorageService {
               record.transcription?.raw?.trim() || Object.keys(record.pageTranscriptions || {}).length),
             updatedAt: record.savedAt
           });
+          written = true;
         };
-        return store.put(record);
       });
+      if (!written) {
+        if (copy !== previous) this._discardCopy(projectId, copy);
+        throw new SessionConflictError();
+      }
     } catch (error) {
-      // Only this save: another one may carry the same millisecond
-      this._savedStates.set(projectId, states().filter((_, i, all) => i !== all.lastIndexOf(record.savedAt)));
+      this._savedStates.set(projectId, states().filter(revision => revision !== record.revision));
       throw error;
     }
-    this._savedStates.set(projectId, states().slice(states().indexOf(record.savedAt)));
-    // A copy written while this save was running is newer and stays
+    this._savedStates.set(projectId, states().slice(states().indexOf(record.revision)));
+    if (copy) this._discardCopy(projectId, copy);
+  }
+
+  _discardCopy(projectId, copy) {
+    // A copy written while this save was running is newer and stays.
+    const key = this._unsavedKey(projectId);
     if (localStorage.getItem(key) === copy) localStorage.removeItem(key);
+    if (this._knownCopies.get(projectId) === copy) this._knownCopies.delete(projectId);
   }
 
   hasPendingSession(projectId) {
@@ -391,19 +433,36 @@ class StorageService {
    */
   async loadSession(projectId) {
     const stored = await this._withStore(IDB_STORES.SESSIONS, 'readonly', (store) => store.get(projectId));
-    const state = stored?.savedAt ?? null;
+    const state = revisionOf(stored);
     this._savedStates.set(projectId, [state]);
 
-    const copy = JSON.parse(localStorage.getItem(this._unsavedKey(projectId)));
+    const key = this._unsavedKey(projectId);
+    const pending = localStorage.getItem(key);
+    if (pending) this._knownCopies.set(projectId, pending);
+    let copy;
+    try {
+      copy = JSON.parse(pending);
+    } catch (error) {
+      console.warn('[Storage] Could not read recovery copy:', error.message);
+      return stored;
+    }
     if (!copy) return stored;
     const { basedOn, ...unsaved } = copy;
-    if (!basedOn.includes(state)) {
+    if (!Array.isArray(basedOn) || !basedOn.includes(state)) {
       // Another tab has saved since, and its session stays
-      localStorage.removeItem(this._unsavedKey(projectId));
+      this._discardCopy(projectId, pending);
       return stored;
     }
     // If this write fails the copy stays, and the next load tries again
-    await this.saveSession(projectId, unsaved).catch(() => {});
+    try {
+      await this.saveSession(projectId, unsaved);
+    } catch (error) {
+      // The project changed between reading and recovering the copy.
+      if (error instanceof SessionConflictError) {
+        this._discardCopy(projectId, pending);
+        return this.loadSession(projectId);
+      }
+    }
     return unsaved;
   }
 
@@ -423,13 +482,10 @@ class StorageService {
    * @param {string} projectId
    */
   async clearSession(projectId) {
+    await this._withStore(IDB_STORES.SESSIONS, 'readwrite', (store) => store.delete(projectId));
     localStorage.removeItem(this._unsavedKey(projectId));
+    this._knownCopies.delete(projectId);
     this._savedStates.delete(projectId);
-    try {
-      await this._withStore(IDB_STORES.SESSIONS, 'readwrite', (store) => store.delete(projectId));
-    } catch {
-      // Ignore if not found
-    }
   }
 
   // ============================================
@@ -443,10 +499,7 @@ class StorageService {
    * @param {string} dataUrl - Base64 data URL
    */
   async saveImage(projectId, pageId, dataUrl) {
-    const id = `${projectId}_${pageId}`;
-    await this._withStore(IDB_STORES.IMAGES, 'readwrite', (store) =>
-      store.put({ id, projectId, pageId, dataUrl })
-    );
+    await this.saveImages(projectId, [{ pageId, dataUrl }]);
   }
 
   /**
@@ -455,18 +508,18 @@ class StorageService {
    * @param {Array<{pageId: string, dataUrl: string}>} pages
    */
   async saveImages(projectId, pages) {
-    const db = await this._initDB();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(IDB_STORES.IMAGES, 'readwrite');
-      const store = tx.objectStore(IDB_STORES.IMAGES);
-      for (const page of pages) {
-        const id = `${projectId}_${page.pageId}`;
-        store.put({ id, projectId, pageId: page.pageId, dataUrl: page.dataUrl });
-      }
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
+    const project = await this._withStore([IDB_STORES.IMAGES, IDB_STORES.PROJECTS], 'readwrite', store => {
+      const request = store.transaction.objectStore(IDB_STORES.PROJECTS).getKey(projectId);
+      request.onsuccess = () => {
+        if (request.result === undefined) return;
+        for (const page of pages) {
+          const id = `${projectId}_${page.pageId}`;
+          store.put({ id, projectId, pageId: page.pageId, dataUrl: page.dataUrl });
+        }
+      };
+      return request;
     });
+    if (project === undefined) throw new SessionConflictError();
   }
 
   /**
@@ -494,6 +547,7 @@ class StorageService {
       const index = store.index('projectId');
       const request = index.getAll(projectId);
       request.onsuccess = () => {
+        /** @type {Record<string, string>} */
         const map = {};
         for (const record of request.result || []) {
           map[record.pageId] = record.dataUrl;
@@ -509,21 +563,14 @@ class StorageService {
    * @param {string} projectId
    */
   async deleteImages(projectId) {
-    const db = await this._initDB();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(IDB_STORES.IMAGES, 'readwrite');
-      const store = tx.objectStore(IDB_STORES.IMAGES);
-      const index = store.index('projectId');
-      const request = index.getAllKeys(projectId);
-      request.onsuccess = () => {
-        for (const key of request.result || []) {
-          store.delete(key);
-        }
-      };
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
-    });
+    await this._withStore(IDB_STORES.IMAGES, 'readwrite', store => this._deleteImages(store, projectId));
+  }
+
+  _deleteImages(store, projectId) {
+    const request = store.index('projectId').getAllKeys(projectId);
+    request.onsuccess = () => {
+      for (const key of request.result) store.delete(key);
+    };
   }
 
   // ============================================
@@ -571,6 +618,7 @@ class StorageService {
       const store = tx.objectStore(IDB_STORES.API_KEYS);
       const request = store.getAll();
       request.onsuccess = () => {
+        /** @type {Record<string, string>} */
         const map = {};
         for (const record of request.result || []) {
           map[record.provider] = record.apiKey;

@@ -13,10 +13,6 @@ let svgOverlay = null;
 
 export function initViewer() {
     const container = document.getElementById('osd-viewer');
-    const _zoomLabel = document.getElementById('zoomLabel');
-    const _emptyState = document.getElementById('viewerEmptyState');
-    const _headerDocInfo = document.getElementById('headerDocInfo');
-    const _headerFilename = document.getElementById('headerFilename');
 
     if (!container) {
         console.error('[Viewer] OSD container not found');
@@ -55,10 +51,7 @@ export function initViewer() {
         // Constraints
         minZoomLevel: 0.5,
         maxZoomLevel: 10,
-        visibilityRatio: 0.5,
-
-        // Background
-        background: 'transparent'
+        visibilityRatio: 0.5
     });
 
     // Initialize SVG Overlay
@@ -133,7 +126,7 @@ function setupToolbarControls() {
     // Keyboard shortcuts
     document.addEventListener('keydown', (e) => {
         // Only when not typing in an input
-        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
 
         // + or = to zoom in
         if (e.key === '+' || e.key === '=') {
@@ -214,12 +207,12 @@ function flipHorizontal() {
 
 function setupStateListeners() {
     // Document loaded
-    appState.addEventListener('documentLoaded', (e) => {
+    appState.addEventListener('documentLoaded', (/** @type {CustomEvent} */ e) => {
         console.log('[Viewer] Document loaded:', e.detail.filename);
         const state = appState.getState();
         const hasDocument = state.pages?.length > 0 ||
             state.document?.dataUrl ||
-            (state.image?.url && state.image.url !== 'assets/mock-document.jpg');
+            state.image?.url;
 
         if (hasDocument) {
             showViewer(e.detail.filename);
@@ -230,13 +223,13 @@ function setupStateListeners() {
     });
 
     // Pages loaded (multi-page)
-    appState.addEventListener('pagesLoaded', (e) => {
+    appState.addEventListener('pagesLoaded', (/** @type {CustomEvent} */ e) => {
         console.log(`[Viewer] Pages loaded: ${e.detail.count}`);
         updatePageNavigation();
     });
 
     // Page changed
-    appState.addEventListener('pageChanged', (e) => {
+    appState.addEventListener('pageChanged', (/** @type {CustomEvent} */ e) => {
         console.log(`[Viewer] Page changed to ${e.detail.index + 1}/${e.detail.total}`);
         showViewer(e.detail.filename);
         updatePageNavigation();
@@ -253,7 +246,7 @@ function setupStateListeners() {
 
     // Page dot clicks
     document.addEventListener('click', (e) => {
-        if (e.target.classList.contains('page-dot')) {
+        if (e.target instanceof HTMLElement && e.target.classList.contains('page-dot')) {
             const pageIndex = parseInt(e.target.dataset.page, 10);
             if (!isNaN(pageIndex)) {
                 appState.goToPage(pageIndex);
@@ -262,7 +255,7 @@ function setupStateListeners() {
     });
 
     // Image changed
-    appState.addEventListener('imageChanged', (e) => {
+    appState.addEventListener('imageChanged', (/** @type {CustomEvent} */ e) => {
         if (e.detail.url) {
             loadImage(e.detail.url);
         }
@@ -279,7 +272,7 @@ function setupStateListeners() {
     });
 
     // Selection changed
-    appState.addEventListener('selectionChanged', (e) => {
+    appState.addEventListener('selectionChanged', (/** @type {CustomEvent} */ e) => {
         const lineNumber = e.detail.line;
 
         // Check if we have region coordinates for highlighting
@@ -290,7 +283,7 @@ function setupStateListeners() {
     });
 
     // Zoom changed from outside
-    appState.addEventListener('zoomChanged', (e) => {
+    appState.addEventListener('zoomChanged', (/** @type {CustomEvent} */ e) => {
         if (!viewer || !viewer.viewport) return;
         const currentZoom = viewer.viewport.getZoom();
         const targetZoom = e.detail.zoom / 100;
@@ -555,10 +548,10 @@ function renderRegions(regions) {
         const w = reg.w / 100;
         const h = (reg.h / 100) * aspectRatio;
 
-        rect.setAttribute('x', x);
-        rect.setAttribute('y', y);
-        rect.setAttribute('width', w);
-        rect.setAttribute('height', h);
+        rect.setAttribute('x', String(x));
+        rect.setAttribute('y', String(y));
+        rect.setAttribute('width', String(w));
+        rect.setAttribute('height', String(h));
         rect.setAttribute('class', 'region-box');
         rect.setAttribute('data-line', reg.line);
 
@@ -636,7 +629,7 @@ function showEmptyState() {
 function checkInitialState() {
     const state = appState.getState();
     const hasDocument = state.document?.dataUrl ||
-        (state.image?.url && state.image.url !== 'assets/mock-document.jpg');
+        state.image?.url;
 
     if (hasDocument) {
         showViewer(state.document?.filename || 'Document');

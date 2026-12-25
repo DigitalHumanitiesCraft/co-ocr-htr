@@ -22,6 +22,12 @@ vi.mock('../js/viewer.js', () => ({ loadIIIFManifest: vi.fn() }));
 import { llmService } from '../js/services/llm.js';
 import { validationPanel } from '../js/components/validation.js';
 
+function checkbox() {
+  const box = document.getElementById('enableLLM');
+  if (!(box instanceof HTMLInputElement)) throw new Error('Missing LLM checkbox');
+  return box;
+}
+
 describe('updateLLMModeHint', () => {
   it('should re-check the LLM review once a key is available', () => {
     document.body.innerHTML = `
@@ -31,11 +37,11 @@ describe('updateLLMModeHint', () => {
     `;
     const hasKey = vi.spyOn(llmService, 'canValidate').mockReturnValue(false);
     validationPanel.updateLLMModeHint();
-    expect(document.getElementById('enableLLM').checked).toBe(false);
+    expect(checkbox().checked).toBe(false);
 
     hasKey.mockReturnValue(true);
     validationPanel.updateLLMModeHint();
-    const box = document.getElementById('enableLLM');
+    const box = checkbox();
     expect(box.disabled).toBe(false);
     expect(box.checked).toBe(true);
   });
@@ -48,6 +54,6 @@ describe('updateLLMModeHint', () => {
     `;
     vi.spyOn(llmService, 'canValidate').mockReturnValue(true);
     validationPanel.updateLLMModeHint();
-    expect(document.getElementById('enableLLM').checked).toBe(false);
+    expect(checkbox().checked).toBe(false);
   });
 });

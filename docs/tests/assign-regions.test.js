@@ -7,7 +7,7 @@ import { PageXMLParser } from '../js/services/parsers/page-xml.js';
 
 it('assigns a new line locally and refuses stale assignments or overwrites', () => {
     const dir = mkdtempSync(join(tmpdir(), 'coocr-layout-'));
-    const source = 'samples/wecker/0010_p010.xml';
+    const source = '../data/ocr-examples/1617-wecker-antidotiarum-001-150_pdf/page/0010_p010.xml';
     const text = join(dir, 'corrected.txt');
     const changes = join(dir, 'assignments.json');
     const target = join(dir, 'result.xml');
