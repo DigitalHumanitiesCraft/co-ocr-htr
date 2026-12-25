@@ -50,8 +50,8 @@
             <section class="page-section">
                 <h2 class="section-title">The Project</h2>
                 <div class="section-content">
-                    <p>coOCR/HTR is a browser-based tool that puts domain experts at the center of OCR (Optical Character Recognition) and HTR (Handwritten Text Recognition) workflows for historical documents. The expert leads, the AI assists.</p>
-                    <p>The tool combines the pattern recognition capabilities of Large Language Models with the critical judgment of human experts. It supports researchers in Digital Humanities who work with handwritten sources from the 16th-20th century: letters, account books, diaries, and registers.</p>
+                    <p>Compare a page image with text produced by optical character recognition (OCR) or handwritten text recognition (HTR). Correct lines in the browser and download the result.</p>
+                    <p>Try the sample ledger or import your own image and PAGE-XML. Both work without a provider account. You can also configure a model for recognition or review.</p>
                 </div>
             </section>
 
@@ -62,19 +62,19 @@
                     <div class="info-card">
                         <h3 class="info-card-title">Critical Expert in the Loop</h3>
                         <div class="info-card-content">
-                            <p>The AI assists; the human decides. Every transcription is a hypothesis that requires expert validation. The interface positions the user as the expert operating a precision instrument, not a consumer of automated output.</p>
+                            <p>The reader checks each proposed reading against the image and decides whether to accept it.</p>
                         </div>
                     </div>
                     <div class="info-card">
                         <h3 class="info-card-title">Categorical Confidence</h3>
                         <div class="info-card-content">
-                            <p>Instead of misleading percentage scores (92.3% confidence), we use three meaningful categories: <strong style="color: var(--confident);">confident</strong>, <strong style="color: var(--uncertain);">uncertain</strong>, and <strong style="color: var(--problematic);">problematic</strong>. This avoids the "automation bias" where users over-trust high percentages.</p>
+                            <p>The review model can mark a reading as confident, likely or uncertain. These labels describe its judgement. Only a comparison with a reference transcription can establish recognition accuracy.</p>
                         </div>
                     </div>
                     <div class="info-card">
                         <h3 class="info-card-title">Hybrid Validation</h3>
                         <div class="info-card-content">
-                            <p>Validation combines deterministic rules (transcription markers, text statistics, OCR artifacts) with LLM Review. Advanced users can provide custom validation prompts for domain-specific checks.</p>
+                            <p>Local rules check transcription markers, text statistics and OCR artifacts. Model review is optional. Advanced users can provide custom validation prompts for domain-specific checks.</p>
                         </div>
                     </div>
                 </div>
@@ -125,7 +125,7 @@
                             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
                             <polyline points="14 2 14 8 20 8"/>
                         </svg>
-                        <span>PAGE-XML / METS-XML</span>
+                        <span>PAGE-XML import and export</span>
                     </div>
                 </div>
             </section>

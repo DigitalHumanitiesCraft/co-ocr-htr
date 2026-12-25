@@ -1,144 +1,43 @@
-# Security Model
+# Security and privacy
 
-coOCR/HTR is a **purely client-side web application** without a backend. This architecture has specific security characteristics documented here.
+Open the synthetic demo or import a local image and PAGE-XML to compare, correct and export text without credentials. A local file stays in the browser during these operations. The application has no server for project storage. The browser still requests application files from the site serving the editor.
 
-## Architecture Overview
+## Network boundaries
 
-```
-┌─────────────────────────────────────────────────────────┐
-│                     Browser                              │
-│  ┌─────────────┐    ┌─────────────┐    ┌──────────────┐ │
-│  │  index.html │    │   State     │    │  API Keys    │ │
-│  │  (UI)       │───▶│  (Memory)   │◀──▶│ Memory + IDB │ │
-│  └─────────────┘    └─────────────┘    └──────┬───────┘ │
-│                                                │         │
-└───────────────────────────────────────────────┼─────────┘
-                                                │
-                    HTTPS                       ▼
-        ┌───────────────────────────────────────────────┐
-        │              LLM Provider APIs                 │
-        │  (Gemini, OpenAI, Anthropic, Ollama local)    │
-        └───────────────────────────────────────────────┘
-```
+| Action | Information sent |
+|---|---|
+| Open an external IIIF document | The browser requests the manifest and image resources from their hosts. |
+| Transcribe an image | The configured recognition endpoint receives page content. Prompt-based recognition can include document context and project rules. |
+| Request an image description | The description adapter uses Gemini even if another provider handles transcription. It sends the image and the description prompt. |
+| Run local validation rules | The rule engine processes the transcription in the browser. |
+| Request Large Language Model (LLM) review | The review endpoint receives transcription text and the review prompt. The optional staged review can include project context and earlier suggestions. |
 
-## API Key Handling
+Check the configured endpoint and the material before each external operation. A local Ollama installation can process an image on the same machine. A custom endpoint can point elsewhere. Choosing a cloud validator can send transcription text off the machine even when recognition runs locally. For OCR-only recognition, the reader must explicitly select a separate provider to enable LLM review. A saved key alone does not select one.
 
-### Storage
+The [provider registry](../docs/js/services/llm-providers.js) defines the built-in choices. The browser calls the provider directly, so the operator of a configured endpoint receives the request. Cloud requests may incur charges. If you choose cloud processing, use credentials scoped to the task and check available spending controls with the provider.
 
-| Method | Status | Rationale |
-|--------|--------|-----------|
-| Browser Memory | Used (default) | Immediate runtime usage without disk persistence |
-| IndexedDB (`apiKeys`) | Optional | Used only when user explicitly enables key persistence |
-| localStorage | Not used for API keys | Settings, prompt fallbacks and recovery copies can include sensitive text. See [session recovery](TESTING.md#storage-and-project-boundaries). |
-| sessionStorage | Not used | Similar risk profile, no benefit over current model |
-| Cookies | Not used | Would send keys to server |
+## API keys
 
-**Implementation:** Runtime keys live in `LLMService.providers[provider].apiKey`; validation keys can be separated in `LLMService.validationApiKeys`. Optional long-term persistence is stored in IndexedDB (`apiKeys` object store).
+The model dialog keeps entered keys in browser memory by default. Saving a key persistently stores it unencrypted in the `apiKeys` store of IndexedDB. A saved key can be loaded on the next visit. Avoid persistence on shared or untrusted devices. The application uses localStorage for other [project and session data](DATA-SCHEMA.md#storage-schemas).
 
-### Lifecycle
+The adapters send credentials in request headers. Gemini uses `x-goog-api-key`, OpenAI and Mistral use bearer tokens, Azure Mistral uses `api-key`, and Anthropic uses `x-api-key` with the explicit browser access header `anthropic-dangerous-direct-browser-access`. The built-in Ollama configuration requires no key. Browser developer tools, scripts running in the application origin and sufficiently privileged extensions can expose credentials. The origin comprises the protocol, host and port. Different paths on the same origin do not isolate browser storage.
 
-```
-1. User enters key (Settings Dialog)
-2. Key is stored in memory for immediate use
-3. Optional: user enables persistence checkbox -> key is also written to IndexedDB, unencrypted
-4. Key is sent with every API call in a request header (Gemini: `x-goog-api-key`), never in the URL
-5. Saving the dialog with the checkbox unticked deletes a previously persisted key
-6. Close tab -> memory copy gone; IndexedDB copy remains only if persistence was enabled
-7. Reload page -> persisted keys are restored into memory if present
-```
+To remove persisted keys, choose Settings and then Delete Saved API Keys. Close all application tabs to discard other in-memory copies. Removing a local copy has no effect on a credential issued by a provider. If a key has been disclosed, revoke it with that provider.
 
-### Known Risks
+## Local data and downloads
 
-| Risk | Severity | Mitigation |
-|------|----------|------------|
-| Browser DevTools (Network Tab) | Medium | User awareness |
-| Browser DevTools (Memory/Debugger) | Medium | User awareness |
-| Malicious Browser Extensions | High | No technical solution possible |
-| Persistent local key storage on shared devices | High | Keep persistence disabled on untrusted devices |
-| XSS Attacks | High | All external text is escaped before it enters `innerHTML` (see XSS Prevention) |
-| Third-party scripts | Medium | OpenSeadragon and JSZip are vendored from their npm packages with recorded SHA-256 sums; no script loads from a CDN (checked by `docs/tests/e2e/vendor.spec.js`) |
-| Physical Device Access | High | User responsibility |
+IndexedDB can contain images, project rules, text, provider replies and document descriptions. A session interrupted during saving can leave a recovery copy in localStorage. Custom prompts can also persist there. Keep independent copies of source files and corrected downloads before clearing site data or changing browser profiles.
 
-### Recommendations for Users
+Inspect exports before sharing. JSON and Markdown can contain descriptions and prompts. Validation data can include a copy of the provider response. File names and text may identify people even when metadata export is disabled. The [service worker](../docs/sw.js) caches listed application assets and the demo. Project data and provider requests stay outside this cache.
 
-1. **Use dedicated API keys** with spending limits
-2. **Use Ollama locally** for sensitive documents (no API key needed)
-3. **Private/Incognito mode** for additional isolation
-4. **Review browser extensions** - keep minimal, trusted extensions only
+## Untrusted content
 
-## Browser Access to LLM APIs
+Treat file names, XML text and attributes, remote image labels, project rules and provider output as untrusted. A document can include instructions that influence an LLM response. Compare suggested changes with the source image before accepting them.
 
-### The Risk (applies to all providers)
+The editor places text in a text area. Prefer `textContent` when rendering text elsewhere. If a template requires HTML, escape interpolated input for its context. The XML exporter escapes text and filters disallowed control characters. Markdown table cells escape the less-than sign and vertical bar. Other fields, including a description, can contain Markdown. Use a renderer that restricts embedded HTML and remote resources when viewing untrusted output.
 
-With direct browser access to LLM APIs, the API key is **always visible**:
-- In the Network tab of DevTools
-- In JavaScript memory
-- To browser extensions
+The application bundles its [libraries and fonts](../docs/vendor/VERSIONS.txt) locally. The HTML does not declare a Content Security Policy. Review any hosting policy separately. Run the editor on a dedicated origin, follow the [deployment checks](../DEPLOYMENT.md#check-the-published-files) and keep secrets outside the web root. The application ignores `config.local.js`.
 
-**The risk is identical for Gemini, OpenAI, and Anthropic.**
+## Reporting a problem
 
-### Provider Differences
-
-| Provider | Browser Access | Header Required |
-|----------|----------------|-----------------|
-| Gemini | Allowed | No |
-| OpenAI | Allowed | No |
-| Anthropic | Blocked by Default | `anthropic-dangerous-direct-browser-access: true` |
-
-Anthropic is the only provider that blocks browser requests by default and requires an explicit opt-in header. The name "dangerous" is an intentional warning - but the risk exists equally for all providers.
-
-### Why Direct Browser Access Anyway?
-
-- coOCR/HTR has **no backend** (design decision for simplicity)
-- A backend would add hosting complexity and costs
-- Target audience is technically savvy Digital Humanists
-- Alternative: Ollama local (no API key, no cloud)
-
-### Recommendations (for all cloud providers)
-
-1. **Create dedicated API keys** with usage limits
-2. **Rotate keys regularly** (create new, delete old)
-3. **Use Ollama locally** for sensitive documents
-4. **Enable spending alerts** at the provider
-
-## Data Flow
-
-### Document Data
-
-Local correction and export work without a provider. The browser can retain project data in IndexedDB and unsaved session data in localStorage. When a provider is used, the browser sends the relevant data directly to the configured endpoint. The [first-visit test](../docs/tests/e2e/safety-net.spec.js) checks the demo workflow. Its [network checks](TESTING.md#distribution-and-offline-use) have a narrower scope than all possible provider configurations.
-
-### What Is Sent to LLM Provider
-
-| Data | Purpose |
-|------|---------|
-| Image (base64) | OCR/Transcription |
-| Transcription text | Validation |
-| Context metadata | Better results |
-| Custom validation prompt | User-defined validation |
-
-Images, transcription text and prompts can themselves contain identifying information. Review the content before sending it.
-
-## XSS Prevention
-
-### Untrusted Input
-
-Two inputs are under outside control and must be treated as hostile:
-
-- LLM responses. A document image can carry text that steers the model (prompt injection), so transcription, validation, description and thinking output may contain markup.
-- Imported files. PAGE-XML text, ids and file names come from third parties.
-
-`samples/index.json` and the i18n dictionaries are versioned in the repository and count as trusted.
-
-### Escaping
-
-Every untrusted string passes through `escapeHtml()` in `utils/textFormatting.js` before it is interpolated into `innerHTML`. The editor shows text in a `textarea`, and the XML exports escape through `ExportService.escapeXml()`, which also drops characters XML 1.0 forbids. A Playwright sweep in November 2026 fed script and event-handler payloads through PAGE-XML, file names and mocked LLM answers and found no rendered markup. The Markdown export escapes `<` and `|` in table cells, so a downstream Markdown renderer shows embedded markup as text.
-
-## Local Development
-
-Serve a dedicated origin with npm run serve in docs/. Keep credentials outside the web root. The application ignores config.local.js. Use the model dialog for optional providers. An OCR-only model uses rule checks unless the user chooses a validation model. Earlier cloud validation selections require confirmation because older versions also saved automatic choices.
-
-## Responsible Disclosure
-
-Please report security issues to:
-- GitHub Issues: [github.com/DigitalHumanitiesCraft/co-ocr-htr/issues](https://github.com/DigitalHumanitiesCraft/co-ocr-htr/issues)
-- Label: `security`
+Use [GitHub Issues](https://github.com/DigitalHumanitiesCraft/co-ocr-htr/issues) for public reports that can be reproduced safely with synthetic data. Keep API keys, private files and sensitive details out of public reports.

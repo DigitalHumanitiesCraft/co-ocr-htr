@@ -1,18 +1,19 @@
 # Data Directory
 
-Sample data for coOCR/HTR - historical documents with PAGE-XML transcriptions.
+Development material for coOCR/HTR includes transcribed pages, empty PAGE records and images without text. Local paths in the [historical catalogue](historical-samples.json) are relative to this directory. The [reuse notes](../knowledge/IMPROVEMENTS.md#historical-samples) identify gaps in the documentation of rights.
 
 ## Directory Structure
 
 ```
 data/
+├── chorbuch-geras/             # Image of a gradual
 ├── docta/                      # Transkribus export (complete)
 │   └── Raitbuch 2/             # Tyrolean chamber account book (1462-1464)
 │       ├── doc.xml             # Document metadata (123 pages, all status NEW)
 │       ├── page/               # PAGE-XML skeletons, no transcribed text
 │       └── *.jpg               # Sample images
 ├── ocr-examples/               # Various OCR test data
-│   ├── 1617-wecker-*/          # Antidotarium (16th c.)
+│   ├── 1617-wecker-*/          # Antidotarium
 │   ├── o_szd.*/                # Stefan Zweig Archive
 │   ├── konvolute/              # Convolute transcriptions
 │   └── ...
@@ -23,7 +24,7 @@ data/
 
 ### PAGE-XML (Primary Format)
 
-All transcriptions use the **PAGE-XML standard** (PcGts - Page Content Ground Truth Schema).
+The PAGE files use the **PAGE-XML standard** (PcGts - Page Content Ground Truth Schema).
 
 **Namespace:** `http://schema.primaresearch.org/PAGE/gts/pagecontent/2013-07-15`
 
@@ -96,7 +97,7 @@ The JPG files as stored on disk use the ASCII spelling `OOEKAM`, while `doc.xml`
 
 ### 2. 1617-wecker (ocr-examples/)
 
-**Type:** Medical reference book "Antidotarium" (1617)
+**Type:** Medical reference book "Antidotarium" (the folder label gives 1617, edition unverified)
 **Scope:** 83 PAGE-XML files
 **Language:** Latin
 **Status:** Partially transcribed
@@ -117,42 +118,7 @@ The JPG files as stored on disk use the ASCII spelling `OOEKAM`, while `doc.xml`
 
 ### Import
 
-The PAGE-XML files can be loaded directly into coOCR/HTR:
-
-1. **Load image** → `*.jpg`
-2. **Import transcription** → `page/*.xml`
-3. **Extract bounding boxes** from `Coords points`
-4. **Extract text** from `TextEquiv/Unicode`
-
-### Mapping PAGE-XML → coOCR/HTR
-
-| PAGE-XML Element | coOCR/HTR Segment |
-|------------------|-------------------|
-| `TextLine/Coords` | `bounds: { x, y, width, height }` |
-| `TextLine/TextEquiv/Unicode` | `text` |
-| `Metadata/TranskribusMetadata@status` | `confidence` |
-| `ReadingOrder` | `lineNumber` |
-
-### Coordinate Conversion
-
-PAGE-XML uses polygons (4+ points), coOCR/HTR uses rectangles:
-
-```javascript
-function polygonToBounds(points) {
-  const coords = points.split(' ').map(p => {
-    const [x, y] = p.split(',').map(Number);
-    return { x, y };
-  });
-  const xs = coords.map(c => c.x);
-  const ys = coords.map(c => c.y);
-  return {
-    x: Math.min(...xs),
-    y: Math.min(...ys),
-    width: Math.max(...xs) - Math.min(...xs),
-    height: Math.max(...ys) - Math.min(...ys)
-  };
-}
-```
+Open the matching image, then import a PAGE file with text lines. Empty skeletons such as the Raitbuch records cannot supply a transcription. The [data model](../knowledge/DATA-SCHEMA.md#page-import-and-reconstruction) describes word fallback, line confidence, layout and coordinate conversion. The Transkribus workflow status is separate from line confidence.
 
 ## Metadata
 
@@ -189,17 +155,9 @@ The Raitbuch 2 files look different. They carry `Creator` `Transkribus` with no 
 
 Across the datasets in `data/`, `FINAL` occurs only in the Wecker Antidotarium. Raitbuch 2 stands at `NEW` throughout.
 
-## Demo Samples for GitHub Pages
+## Public demo
 
-Selected examples are copied to `docs/samples/` and accessible via GitHub Pages:
-
-| Sample | Folder | Description | Data |
-|--------|--------|-------------|------|
-| Wecker Antidotarium | `docs/samples/wecker/` | Latin reference book (1617) | Image + PAGE-XML |
-| Raitbuch 2 | `docs/samples/raitbuch/` | Early New High German account book, 15th c. | Image only |
-| HSA Letter | `docs/samples/hsa-letter/` | Handwritten letter | Image only |
-
-**Note:** Only the Wecker sample includes complete PAGE-XML transcription with line coordinates. The other samples are for testing LLM transcription.
+The [public catalogue](../docs/samples/index.json) contains a synthetic ledger. Historical scans and XML remain available here for provenance and local checks. The site does not distribute them.
 
 ## Sources
 

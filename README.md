@@ -12,11 +12,11 @@ For your own material, use **Upload** to open a JPG, PNG or WebP image first, th
 
 ## What to keep
 
-Keep your source image and original XML. The browser stores project data locally, and clearing site data can remove your work. Save downloads separately, especially before changing browser profiles or switching between a local and hosted copy.
+Keep your source image and original XML. Edit each project in one tab. If another tab saves or deletes the project, export the draft still on screen before reloading. The editor cannot merge concurrent changes. The browser stores project data locally, and clearing site data can remove your work. Save downloads separately, especially before changing browser profiles or switching between a local and hosted copy.
 
 - Export plain text for reading, JSON for structured data or Markdown for a formatted table. TEI XML export provides a starting point for an edition.
-- PAGE-XML export reconstructs supported text regions and reading order. It omits graphics and some source metadata. Check the [region assignment](knowledge/DATA-SCHEMA.md#assigning-an-inserted-line-locally) for inserted lines. Lines without coordinates can cause a downstream tool to reject the file.
-- **All Pages (ZIP)** exports pages with transcriptions. Check `exportedPages` against `pageCount` in the archive's `manifest.json` before relying on the result.
+- PAGE-XML export reconstructs supported text regions and reading order. It omits graphics and some source metadata. Check the [region assignment](knowledge/DATA-SCHEMA.md#assigning-an-inserted-line-locally) for inserted lines. When you reorder lines or insert repeated readings, compare the line positions with the image. Lines without coordinates can cause a downstream tool to reject the file.
+- **All Pages (ZIP)** exports pages with transcriptions. Check `exportedPages` against `pageCount` in the archive's `manifest.json` and use the `files` list to identify skipped pages by their original page numbers.
 
 ## Run locally
 
@@ -34,7 +34,7 @@ Open [localhost:3210](http://localhost:3210/). See [Deployment](DEPLOYMENT.md) f
 
 Select the model indicator in the editor to configure a provider. You can connect to a local Ollama installation with a suitable model or enter your own cloud credentials. The [provider registry](docs/js/services/llm-providers.js) lists the available integrations. Account access and model availability vary.
 
-Cloud requests can send page images, text, transcription rules and document context to the selected service and may incur charges. With an OCR-only model, validation uses local rules unless you explicitly select a separate validation provider. Selecting a cloud validator can send text off your machine even when recognition runs locally. Loading an external IIIF document also contacts its host.
+Cloud requests can send page images, text, transcription rules and document context to the selected service and may incur charges. With an OCR-only model, validation uses local rules unless you explicitly select a separate validation provider. Selecting a cloud validator can send text off your machine even when recognition runs locally. The optional image description feature uses Gemini separately. Loading an external IIIF document also contacts its host.
 
 Keys stay in memory by default. Optional persistent storage saves them unencrypted in the browser's IndexedDB. To remove stored keys, choose **Settings** and **Delete Saved API Keys**, then close all open tabs of the application. Keep credentials out of the web directory. See the [security notes](knowledge/SECURITY.md) for details.
 

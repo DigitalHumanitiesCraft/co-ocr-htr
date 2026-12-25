@@ -24,7 +24,7 @@ See [VISION.md](knowledge/VISION.md) for details.
 | Runtime | Vanilla JavaScript (ES6+) |
 | Runtime libraries | OpenSeadragon and JSZip, vendored in `docs/vendor/` (see `VERSIONS.txt`), no CDN |
 | Fonts | Inter and JetBrains Mono, served from `docs/vendor/fonts/`, no font service |
-| Dev dependencies | Vitest, Playwright, ESLint (`docs/package.json`) |
+| Dev dependencies | Vitest, Playwright, ESLint, TypeScript for JavaScript checks (`docs/package.json`) |
 | Storage | LocalStorage + IndexedDB (v2) |
 | API | Fetch API (Gemini, OpenAI, Anthropic, Mistral, Azure Mistral, Ollama) |
 | i18n | JSON dictionaries (DE/EN switchable) |
@@ -38,10 +38,10 @@ co-ocr-htr/
 ├── README.md              # Project overview (English)
 ├── CLAUDE.md              # This document
 ├── knowledge/             # Knowledge base, never part of the Pages build
-│   ├── INDEX.md           # Navigation, document matrix (lists every document)
+│   ├── INDEX.md           # Navigation by task
 │   ├── VISION.md, METHODOLOGY.md, MODEL-LANDSCAPE.md, DESIGN-SYSTEM.md
 │   ├── ARCHITECTURE.md, VALIDATION.md, DATA-SCHEMA.md, HTR-POSTPROCESSING.md
-│   ├── IMPROVEMENTS.md    # Open work and operator points
+│   ├── IMPROVEMENTS.md    # Maintenance scope and historical sample rights
 │   ├── SECURITY.md, TESTING.md
 │   ├── IMPLEMENTATION-PLAN.md # Closed phase record of the original roadmap
 │   ├── JOURNAL.md         # Development log
@@ -59,7 +59,7 @@ co-ocr-htr/
 │   │   └── services/      # LLM, i18n, storage, validation, export, post-processing, parsers/
 │   ├── vendor/            # OpenSeadragon, JSZip, fonts/ (VERSIONS.txt)
 │   ├── i18n/              # Translation dictionaries (en.json, de.json)
-│   ├── samples/           # Demo documents
+│   ├── samples/           # Synthetic ledger and demo catalogue
 │   └── tests/             # Vitest unit tests, e2e/ Playwright specs
 └── data/                  # Development data (not deployed), see data/README.md
 ```
@@ -68,7 +68,7 @@ co-ocr-htr/
 
 ## Knowledge Base (knowledge/)
 
-All design decisions are documented and justified in `knowledge/`.
+Use `knowledge/INDEX.md` for current decisions and the journal for historical context.
 
 | Question | Document |
 |----------|----------|
@@ -92,7 +92,7 @@ All design decisions are documented and justified in `knowledge/`.
 | Concept | Meaning |
 |---------|---------|
 | Critical Expert in the Loop | Human validates, machine assists |
-| Categorical Confidence | confident / uncertain / problematic (no percentages) |
+| Categorical Confidence | confident / likely / uncertain (no percentages) |
 | Hybrid Validation | Deterministic rules + LLM-Judge |
 | Custom Validation Prompt | Optional user-defined validation prompt |
 

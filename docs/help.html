@@ -47,7 +47,7 @@
                 <ol class="steps-list">
                     <li>
                         <strong>Load a Document</strong>
-                        <p>Click "Upload" to select an image, or choose a demo from the dropdown. PAGE-XML files with existing transcriptions are also supported.</p>
+                        <p>Choose "Try a Demo" to correct the sample ledger without a key. For your own material, use "Upload" to open the image and then import the matching PAGE-XML. This replaces the text on screen.</p>
                     </li>
                     <li>
                         <strong>Choose a model for new transcriptions (optional)</strong>
@@ -55,7 +55,7 @@
                     </li>
                     <li>
                         <strong>Transcribe an image (optional)</strong>
-                        <p>Click "Transcribe" to send the image to your selected LLM. The transcription appears in the middle panel.</p>
+                        <p>Click "Transcribe" to send the image to your selected LLM. This can incur charges. Export corrections before repeating recognition, especially on all pages.</p>
                     </li>
                     <li>
                         <strong>Validate & Edit</strong>
@@ -63,7 +63,7 @@
                     </li>
                     <li>
                         <strong>Export</strong>
-                        <p>Click the export icon to download your transcription as plain text, JSON, or Markdown.</p>
+                        <p>Choose Export and download plain text, JSON, Markdown, PAGE-XML or TEI XML. Keep the originals and check line positions after moving or inserting text. Edit a project in one tab. If a save fails, download your draft before reloading.</p>
                     </li>
                 </ol>
             </section>
@@ -78,7 +78,7 @@
                     </div>
                     <div class="shortcut-item">
                         <kbd>0</kbd>
-                        <span class="shortcut-desc">Reset zoom to 100%</span>
+                        <span class="shortcut-desc">Reset the image view</span>
                     </div>
                     <div class="shortcut-item">
                         <kbd>F</kbd>
@@ -129,24 +129,24 @@
 
             <!-- API Keys -->
             <section class="page-section">
-                <h2 class="section-title">Getting API Keys</h2>
+                <h2 class="section-title">Optional provider access</h2>
                 <div class="section-content">
                     <div class="info-card">
                         <h3 class="info-card-title">Google Gemini</h3>
                         <div class="info-card-content">
-                            <p>Free tier available. Get your key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>.</p>
+                            <p>Get your key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>.</p>
                         </div>
                     </div>
                     <div class="info-card">
                         <h3 class="info-card-title">OpenAI</h3>
                         <div class="info-card-content">
-                            <p>Paid API. Create an account and get your key at <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">OpenAI Platform</a>.</p>
+                            <p>Create an account and get your key at <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">OpenAI Platform</a>.</p>
                         </div>
                     </div>
                     <div class="info-card">
                         <h3 class="info-card-title">Anthropic</h3>
                         <div class="info-card-content">
-                            <p>Paid API. Sign up at <a href="https://console.anthropic.com/" target="_blank" rel="noopener">Anthropic Console</a>.</p>
+                            <p>Sign up at <a href="https://console.anthropic.com/" target="_blank" rel="noopener">Anthropic Console</a>.</p>
                         </div>
                     </div>
                     <div class="info-card">
@@ -177,7 +177,7 @@
                         <li>Create a <strong>separate API key</strong> specifically for this tool</li>
                         <li>Set <strong>spending limits</strong> at your provider</li>
                         <li>Use a <strong>dedicated browser profile</strong> with minimal extensions</li>
-                        <li>For sensitive documents: use <strong>Ollama locally</strong> (no API key needed)</li>
+                        <li>For private material, check both recognition and review endpoints. Image description uses Gemini.</li>
                     </ul>
                 </div>
             </section>
@@ -239,7 +239,7 @@ npm run serve</code></pre>
                             </svg>
                         </button>
                         <div class="faq-answer">
-                            <p>Partially. The interface works offline, but transcription requires an internet connection unless you use Ollama locally. Export a copy before clearing browser data or switching devices.</p>
+                            <p>After the hosted site has installed its offline files, you can reopen the editor and correct the demo offline. The development server skips this installation. Remote images and cloud providers need a connection. Export a copy before clearing browser data or switching devices.</p>
                         </div>
                     </div>
                 </div>

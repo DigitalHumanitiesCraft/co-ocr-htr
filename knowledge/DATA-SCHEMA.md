@@ -6,312 +6,102 @@ tags: [coocr-htr, data-schema, page-xml, utilities]
 status: complete
 ---
 
-# Data Structures
+# Transcription and project data
 
-JSON schemas and example data for coOCR/HTR.
+A project can contain a single image or several pages. The [editor](ARCHITECTURE.md#state-and-editing) presents a text area for prose and tabular sources alike. The structured view preserves the spacing of the current text. The normalized view simplifies its display. Literal tabs and vertical bars in PAGE text remain part of the reading.
 
-**Dependency:** [ARCHITECTURE](ARCHITECTURE.md) (Storage Integration)
+## Current page and session
 
-## Source Types
+| State field | Meaning |
+|---|---|
+| `project` | ID and name of the active project |
+| `document`, `image` | File information, image address and dimensions for the page on screen |
+| `pages`, `currentPageIndex` | Page records and the zero-based index of the active page |
+| `transcription` | Current reading, line segments, provider information and available PAGE layout |
+| `regions` | Line boxes for the viewer, separate from the source text blocks |
+| `description`, `context` | Image description for this page and context for the document |
+| `validation` | Status, [rule and review results](VALIDATION.md#review-results), timestamp, custom prompt and any stage metadata |
+| `pageTranscriptions`, `pageDescriptions` | Readings and descriptions indexed by page ID |
+| `batch` | Progress and cancellation state while processing pages |
+| `batchTranscriptions`, `batchDescriptions`, `batchValidations` | Per-page results that can include errors |
+| `meta` | Session dates and available import metadata |
 
-coOCR/HTR supports various historical document types with flexible editor rendering.
+The field `transcription.raw` changes when the reader edits the text. The editor synchronizes `segments` with that reading. A segment has a one-based `lineNumber` and `text`. Existing projects may contain structured `fields`, `columns` or older `corrections` records. Routine editing does not append to a permanent correction log. Keep the original reading separately if the research requires a comparison.
 
-### Supported Source Types
+## PAGE import and reconstruction
 
-| Type | Structure | Editor Mode | Example |
-|------|-----------|-------------|---------|
-| **Prose** | Lines without columns | `lines` | Letters, diaries, manuscripts |
-| **Tabular** | Lines with columns | `grid` | Account books, inventories, registers |
+The [PAGE parser](../docs/js/services/parsers/page-xml.js) expects a `PcGts` root and one direct `Page` child. The upload handler rejects malformed XML, duplicate text region IDs and pages without text lines before replacing the current reading. A mismatch between the loaded image name and the one in the XML produces a warning but still allows the import. Save earlier corrections first.
 
-### Editor Modes
-
-| Mode | Configuration | Use Case |
-|------|---------------|----------|
-| lines | None | Prose text without columns (default) |
-| grid | columns array | Tabular data with defined columns |
-
-## Main Schema: Transcription
-
-The central data structure contains document metadata, transcription content and validation results.
-
-### Top-Level Structure
-
-| Field | Type | Description |
-|-------|------|-------------|
-| project | Object | Active project metadata (`id`, `name`) |
-| document | Object | Source file metadata |
-| pages | Array | Multi-page document metadata |
-| currentPageIndex | Number | Active page index (0-based) |
-| transcription | Object | OCR/HTR results |
-| description | Object | Image description data (current page) |
-| validation | Object | Quality assessment |
-| corrections | Array | Unused. Nothing in the application writes to it, and exports do not contain it |
-| batch | Object | Batch operation state (operation/status/progress) |
-| batchTranscriptions | Array | Batch transcription results per page |
-| batchValidations | Array | Batch validation results per page |
-| batchDescriptions | Array | Batch description results per page |
-| meta | Object | Session metadata (`createdAt`, `updatedAt`) |
-
-### Document Object
-
-| Field | Type | Description |
-|-------|------|-------------|
-| id | String | Internal document/page identifier |
-| filename | String | Original file name |
-| mimeType | String | Type of the uploaded file; uploads accept image/jpeg, image/png and image/webp (`SUPPORTED_IMAGE_TYPES` in `components/upload.js`), pages without a type default to image/jpeg |
-| dataUrl | String (optional) | Base64 encoded image |
-| width | Number | Image width in pixels |
-| height | Number | Image height in pixels |
-
-### Transcription Segment
-
-Each line of transcribed text is stored as a segment:
-
-| Field | Type | Description |
-|-------|------|-------------|
-| lineNumber | Number | Position in document (for synchronization) |
-| text | String | Transcribed content |
-| confidence | Enum | certain, likely, or uncertain |
-| bounds | Object (optional) | x, y, width, height for region highlighting |
-| fields | Object (optional) | Structured data (DATE, NAME, etc.) |
+The parser reads direct `TextLine/TextEquiv/Unicode` content. When that text is empty and words exist, it uses their readings, falling back to concatenated glyphs within a word. It joins available word readings with spaces. A line without words can retain an empty reading. Word and glyph geometry cannot substitute for line geometry.
 
 ### PAGE text regions
 
-A segment's `regionId` identifies its source text block. The page record keeps `pageRegions` and `readingOrder` separately from the viewer boxes in `regions`. The source `conf` value describes the imported reading. Keeping it after a correction gives no confidence estimate for the corrected text.
+The page record stores `pageRegions`, `readingOrder` and the source image metadata in `pageImage`. A segment's `id` identifies the source line and its `regionId` identifies the containing text block. Each block can retain a polygon, a region type and the source `custom` attribute. The exporter groups lines by text block. Check block membership and the order within each block after moving a line.
 
-Test a page with a heading and a paragraph. Correct the paragraph, switch pages, reopen the project and export PAGE-XML. Check both the text and the region IDs. A line inserted between blocks is assigned to the preceding block, or the first block at the start. Check the boundary against the image. A legacy page without stored layout uses one paragraph. Preserve existing corrections before reimporting a source.
+A new line automatically joins the preceding source block or the first block at the start of the page. A manual assignment affects that line alone. A page without stored text regions exports as one paragraph. Preserve existing corrections before reimporting a source to recover lost layout.
 
-Each index belongs to the ordered group that contains it. For example, an unordered group can contain two ordered groups whose numbering both starts at zero. The editor keeps the nested group structure, group IDs and references separately from the sequence of text lines. A page saved with an earlier version may hold only a flat list of references. Its export can recover that list, but the original file is needed to reconstruct any lost groups.
+The parser keeps nested ordered and unordered groups separately from the sequence of lines. Indices belong to the parent ordered group. Two distinct groups can both start at zero. A legacy flat list exports as a single ordered group and cannot recover lost nesting. Both representations reject duplicate indices within a group and references to unavailable text regions on export. The tree serializer also checks the supported group structure and attributes. If export stops because reading order cannot be represented, save the corrected text separately.
 
-The tree serializer checks region references, duplicate indices within a group and unsupported metadata. The legacy flat-list path checks region references but writes duplicate integer indices unchanged. Two entries with index 0 can therefore appear in the same exported ordered group. Check older projects before reusing their reading order. File names in the ZIP come from the page name or IIIF label. Characters and names that Windows refuses are replaced, long labels are shortened in the middle, equal names are numbered, and only an image extension is removed. Keep the original file for graphics and other non-text regions. An operator can still export corrected text separately when PAGE export is blocked.
+### Coordinate Conversion
+
+The parser keeps source polygons and baselines in image coordinates. It takes the extrema of each line polygon and divides by page width and height to produce percentage bounds for the viewer. The [overlay](ARCHITECTURE.md#state-and-editing) transforms these bounds into viewport coordinates.
+
+For PAGE export the open document provides the image name and the loaded image or document supplies dimensions. Missing values fall back to the imported `pageImage` record. If both sources lack the relevant metadata, the exporter uses `unknown` or zero. Check the original file and image before passing such a result downstream.
+
+With equal line counts, [alignment](../docs/js/utils/lineAlign.js) pairs lines by position. This preserves both source identities when a correction makes two adjacent readings identical. A deliberate reordering with the same line count also leaves geometry at the original positions. When counts differ, the algorithm anchors identical lines by a longest common subsequence and pairs equal-length gaps by position. New lines in unequal gaps receive no source geometry. Repeated readings can make the alignment ambiguous. Check IDs, polygons, baselines and blocks against the image. Export omits `Coords` on lines without a polygon, which can cause a receiving tool to reject the file.
+
+The parser takes `conf` from the line's `TextEquiv` and treats numeric values above one as percentages when deriving `confidence`. Values of at least 0.9 map to `certain`, those of at least 0.7 to `likely`, and lower values to `uncertain`. Missing or unparseable confidence defaults to `likely` for display. A numeric source value retained after editing describes the imported reading. It provides no estimate for the corrected text. The [Large Language Model (LLM) review categories](VALIDATION.md#review-results) describe a separate judgement.
 
 ### Assigning an inserted line locally
 
-In the browser, choose PAGE-XML in the export dialog on a page with several source text regions and at least one inserted line. Select the destination block next to the line and compare the region's opening words with the image. Each choice updates `assignedRegionId` and saves the local project immediately. Switching back to automatic removes that override. Closing the dialog cancels the download but retains the assignment. A storage error leaves the change in memory and shows a warning. Recheck the selection before leaving the project.
+In the browser, choose PAGE-XML in the export dialog on a page with several source text regions and at least one inserted line. Select the destination block next to the line and compare the region's opening words with the image. Each choice updates `assignedRegionId` and requests a save. Switching back to automatic removes that override. Closing the dialog cancels the download but retains the assignment. A storage error leaves the change in memory and shows a warning. Recheck the selection before leaving the project.
 
-The local [assignment tool](../tools/assign-regions.mjs) uses the editor's parser, line alignment and PAGE exporter. Keep the original PAGE file, the corrected UTF-8 transcription with one line per source line and a JSON array of assignments together. Use a copy outside the repository. A reviewer checks the image and specifies the one-based line number in the corrected text, its exact wording and the ID of an existing text region. For example, an insertion on the second line of the Wecker sample can be assigned to the second block.
+The [local assignment tool](../tools/assign-regions.mjs) uses the editor's parser, line alignment and PAGE exporter. Keep a working copy of the original PAGE file, the corrected UTF-8 transcription with one line per reading and a JSON array of assignments together outside the repository. Specify the one-based line number in the corrected text, its exact wording and the ID of an existing text region. The [assignment check](../docs/tests/assign-regions.test.js) inserts a line into the Wecker page `0010_p010.xml` with this assignment.
 
 ```json
 [{"line":2,"expected":"[neu]","regionId":"r_4_1"}]
 ```
 
-With the project's development dependencies installed under `docs/`, run from the repository root.
+With the development dependencies installed under `docs/`, run the command in the repository root, substituting the working file paths.
 
 ```sh
 node tools/assign-regions.mjs source.xml corrected.txt assignments.json output.xml
 ```
 
-This writes a new file and leaves the browser project untouched. The tool rejects an existing output path, changed wording, duplicate line assignments and changes to a line with a source ID. A manual assignment changes the block in which the exporter writes the line. It supplies no coordinates. Other insertions follow the automatic rule. Review the grouping on reimport, especially after inserting and deleting lines in the same passage, where the alignment can lose its source match.
+The tool writes a new file and leaves the browser project untouched. It rejects an existing output path, changed wording, duplicate line assignments and changes to a line with a source ID. A block assignment supplies no coordinates. Reimport the file to check the resulting grouping.
 
-### Validation Result
+## Storage schemas
 
-| Field | Type | Description |
-|-------|------|-------------|
-| status | Enum | idle, running, complete, or error |
-| rules | Array | Results from rule-based validation |
-| llmJudge | Object (optional) | LLM Review analysis |
-| summary | Object/null | Aggregated issue counts |
-| timestamp | ISO 8601/null | Validation timestamp |
-| customPrompt | String | User-defined expert prompt |
+IndexedDB database `coocr-htr` uses schema version 2. Images are stored separately so a text edit need not rewrite the image.
 
-## Example: Account Book Entry
+| Store | Key | Contents |
+|---|---|---|
+| `projects` | `id` | Project name, dates, resume summary and optional rules |
+| `sessions` | `projectId` | Serialized session without image data, revision and save time |
+| `images` | `projectId_pageId` | Image data indexed by project |
+| `apiKeys` | Provider identifier, optionally suffixed with `_validation` | [Optional credentials](SECURITY.md#api-keys) |
 
-A typical tabular document (Rechnungsbuch 1842, page 15) demonstrates the data structure:
+Project rules use `rules.transcription.markdown`. Restoring a project reads older fields for script, language, period, palaeographic hints and special characters into Markdown. The former edition model, XML schema and validation configuration can remain on old records until the next rules save. Session restoration starts with fresh defaults for absent fields, including document context and description.
 
-**Document:** 47-page account book, JPEG image, processed with Gemini
+In localStorage the browser stores settings in `coocr:settings`, the active project in `coocr:activeProjectId` and the interface language in `coocr:lang`. The keys `coocr:descriptionPrompt` and `coocr:validationPrompt` retain prompt text. A tab closing with a pending save can also write a synchronous recovery copy at `coocr:unsaved:<projectId>`.
 
-**Columns:** DATE, NAME, DESCRIPTION, AMOUNT (typical for account books)
+A new session save receives a unique revision ID. Older records fall back to `savedAt` or null. Within one IndexedDB transaction, the storage service checks that the project exists and that the stored revision matches the version the tab last read or wrote, or a preceding pending save in that tab. A conflict rejects the write. Export unsaved text before reloading. The application does not merge concurrent corrections.
 
-**Sample Segments:**
-| Line | Text | Confidence | Notes |
-|------|------|------------|-------|
-| 3 | 28. Mai, K. Schmidt, Eisenwaren, 23 Taler | certain | All fields clear |
-| 4 | 28. Mai, [?] Schmidt, Pinsel..., 10 Taler 4 Gr | likely | Name unclear |
-| 8 | 5. Juni, Unbekannt, Lieferung, [?] Taler | uncertain | Name and amount unclear |
-| 10 | Total, 103 Taler 1... | likely | Sum line, amount truncated |
+The recovery copy records its possible predecessors in `basedOn`. A later stored revision outside that list takes precedence. Recovery depends on available browser storage. If there is no space for the copy and the browser interrupts the IndexedDB transaction, the last edit can be lost. Project deletion removes its project, session and images in one IndexedDB transaction.
 
-**Validation Results:**
-- Date format check: passed (DD. Month pattern)
-- Currency format check: passed (Taler recognized)
-- Uncertain marker check: failed (line 4 has [?])
-- LLM Review: "The name could be Mueller or Moeller. The handwriting shows a ligature that allows both readings."
+## Export formats
 
-## Storage Schemas
+| Format | Contents and limits |
+|---|---|
+| Plain text | Lines of the reading. Structured fields can produce tab-separated values. |
+| JSON | Current text, segments and columns. A description can include its prompt. Options control validation results and export metadata. This omits images and the complete project state. |
+| Markdown | A table with optional description and validation notes. Review prompts and provider text before sharing. |
+| TEI XML | Numbered text blocks and line breaks with selected markers for uncertainty, gaps and expansions. Further editorial modelling belongs to the receiving project. |
+| PAGE-XML | Reconstructed text regions, supported reading order and available line geometry in the 2019-07-15 namespace. Keep the original for graphics, word structure and other source metadata. |
+| ZIP | Files for pages with transcriptions and a `manifest.json` in the archive folder. |
 
-**Implementation:** [storage.js](../docs/js/services/storage.js)
+The archive manifest records `pageCount` and `exportedPages`. Its `files` list pairs one-based `pageNumber` values with filenames relative to the archive folder. Check gaps in the sequence for skipped pages. Names derive from page names or IIIF labels. The exporter removes recognized image extensions, handles reserved Windows names and characters, shortens long labels in the middle and numbers colliding filenames.
 
-### LocalStorage
+## Example material
 
-Used for synchronous settings and prompt fallbacks:
-
-| Key | Content |
-|-----|---------|
-| coocr:settings | Theme, model preferences, workflow/UI settings |
-| coocr:descriptionPrompt | Last custom description prompt |
-| coocr:validationPrompt | Last custom validation prompt |
-| coocr:activeProjectId | Active project ID for startup restore |
-| coocr:lang | UI language preference (en/de), default: en |
-| coocr:unsaved:`projectId` | Session of a page closed with unsaved edits, plus `basedOn`, the `savedAt` values of the stored session it continues. Opening the project takes it over if the stored session is still one of these, and removes it. Copies without a project are removed at start |
-
-### IndexedDB (v2)
-
-Four object stores for persistent data:
-
-| Store | Key | Indexes | Content |
-|-------|-----|---------|---------|
-| projects | id | name, updatedAt | Project metadata |
-| sessions | projectId | (primary key) | Serialized project session |
-| images | id (`projectId_pageId`) | projectId | Page/document image data |
-| apiKeys | provider | (primary key) | Optional persisted API keys |
-
-**Project Record (v2 fields):**
-```javascript
-{
-  id: 'uuid',
-  name: 'Project Name',
-  createdAt: '2026-01-20T...',
-  updatedAt: '2026-02-14T...',
-  rules: {                          // Added in IDB v2 (nullable)
-    transcription: {
-      markdown: '## Script Type\nKurrent\n\n## Language\nGerman\n\n## Period\n19th century'
-    }
-  }
-}
-```
-
-`transcription.markdown` is applied as `state.data.transcriptionRulesMarkdown`. Older records may still hold `editionModel`, `xmlSchema` and `validation`; they load unchanged and are dropped when the rules are saved again.
-
-### i18n Translation Schema
-
-Translation dictionaries (`docs/i18n/en.json`, `docs/i18n/de.json`) use nested namespace structure:
-
-```javascript
-{
-  "namespace": {
-    "key": "Text with {parameter} interpolation"
-  }
-}
-```
-
-Key namespaces: `app`, `mobile`, `header`, `viewer`, `editor`, `validation`, `workflow`, `status`, `dialog` (with sub-namespaces: `llmConfig`, `transcribe`, `describe`, `validate`, `export`, `settings`, `help`, `iiif`, `projects`, `rules`), `toast`, `batch`, `confirm`, `dynamic`, `language`.
-
-## Export Formats
-
-**Implementation:** [export.js](../docs/js/services/export.js)
-
-| Format | Extension | Content | Use Case |
-|--------|-----------|---------|----------|
-| Markdown | .md | Table with validation notes | Human-readable documentation |
-| JSON | .json | Complete transcription object | Data interchange, backup |
-| TEI-XML | .tei.xml | TEI P5 minimal schema | Digital editions |
-| PAGE-XML | .xml | 2019-07-15 schema | Transkribus compatibility |
-| Plain Text | .txt | Lines only | Simple export |
-| ZIP (batch) | .zip | Per-page exports + manifest | Multi-page package export |
-
-## Validation Rules Reference
-
-Current generic rules (v2.0) - see [VALIDATION.md](VALIDATION.md) for details:
-
-| Rule ID | Pattern | Type |
-|---------|---------|------|
-| `uncertain_marker` | `[?]` | warning |
-| `illegible_marker` | `[illegible]`, `[...]` | warning |
-| `abbreviations` | `word[expansion]` | info |
-| `line_count` | Line count | info |
-| `char_count` | Character count | info |
-| `special_chars` | Unusual characters | warning |
-| `double_spaces` | Multiple spaces | info |
-| `control_chars` | Non-printable characters | error |
-
-**Note:** Document-type-specific rules (date_format, currency, table_consistency) were removed in v2.0 to avoid false positives on different document types.
-
----
-
-## Import Formats
-
-### PAGE-XML (Transkribus/PyLaia)
-
-**Implementation:** [page-xml.js](../docs/js/services/parsers/page-xml.js)
-
-**Namespace:** `http://schema.primaresearch.org/PAGE/gts/pagecontent/2019-07-15`
-
-PAGE-XML is the standard format from tools like Transkribus and PyLaia. The parser extracts:
-- Page metadata (image filename, dimensions)
-- Text regions and lines with polygon coordinates
-- Transkribus-specific metadata (docId, pageId, status)
-
-### Mapping PAGE-XML to coOCR/HTR
-
-| PAGE-XML Element | coOCR/HTR Field | Conversion |
-|------------------|-----------------|------------|
-| TextLine/Coords@points | bounds | Polygon to bounding box (min/max) |
-| TextLine/TextEquiv/Unicode | text | Direct copy |
-| TextLine/TextEquiv@conf | conf, confidence | The parser treats values above 1 as percentages. At least 0.9 maps to certain and at least 0.7 to likely. Lower values map to uncertain. Absent or unparseable values yield likely. |
-| ReadingOrder | readingOrder | Ordered and unordered groups with local indices and references to text regions |
-
-### Coordinate Conversion
-
-The [parser](../docs/js/services/parsers/page-xml.js) derives viewer boxes from the extrema of each polygon. The [exporter](../docs/js/services/export.js) takes the image name and dimensions from the open document and image state. Importing PAGE XML alone can therefore produce an export with image name `unknown` and dimensions 0 by 0 even when the XML includes the correct values. Load the matching image first. A name mismatch triggers a warning but the import still replaces the current transcription.
-
-During editing, [line alignment](../docs/js/utils/lineAlign.js) anchors identical text using a longest common subsequence. It pairs equal-length gaps by position. New lines in unequal gaps receive no source geometry. Export omits `Coords` for these lines. Keep the original file and check downstream schema requirements.
-
-Repeated readings can move geometry even when the line count stays constant. On the first Wecker sample, replacing only the first line with the second line's text gives the first line the second line's ID and polygon. The second line loses both. A text match cannot establish line identity. Compare ordered IDs, polygons, baselines and regions against the source before reusing a corrected layout. The [test review](TESTING.md#source-fidelity) distinguishes this case from assigning an inserted line to another block.
-
----
-
-## Example Data
-
-Available in `data/`:
-
-| Dataset | Pages | Status | Format |
-|---------|-------|--------|--------|
-| Raitbuch 2 | 123 | None (empty PAGE-XML skeletons, `status NEW`) | PAGE-XML |
-| 1617-wecker | 83 | Partial | PAGE-XML |
-| o_szd.* | 12 | Metadata | METS-XML |
-| Schliemann | 21 | Images only | JPG |
-
-See [data/README.md](../data/README.md) for details.
-
-The public [sample catalogue](../docs/samples/index.json) identifies the synthetic ledger, how it was produced and its licence. The [historical catalogue](../data/historical-samples.json) records the earlier samples and gaps in their reuse terms. The loader does not enforce rights. The [distribution checks](TESTING.md#distribution-and-offline-use) concern the published site.
-
----
-
-## JavaScript Utility Modules
-
-Centralized utilities in [docs/js/utils/](../docs/js/utils/) to reduce code duplication.
-
-### constants.js
-
-Configuration values organized by category:
-- **Timing:** Toast durations, auto-save delays, menu close delays
-- **File Limits:** Maximum file size (50MB), supported MIME types
-- **IIIF:** Context strings, version constants
-- **Storage Keys:** LocalStorage key names
-- **Events:** Standard event name strings
-- **CSS Classes:** Common class names (hidden, active, selected, etc.)
-
-### dom.js
-
-Null-safe DOM manipulation functions:
-- **Selection:** getById, select, selectAll
-- **Visibility:** show, hide, toggleVisibility (using hidden attribute)
-- **Classes:** addClass, removeClass, toggleClass
-- **Content:** setText, setHTML, clearChildren
-- **State:** setDisabled
-- **Utilities:** createSVGElement, focusDelayed
-
-### textFormatting.js
-
-Text marker utilities for confidence indicators:
-- **Detection:** hasUncertainMarker ([?]), hasIllegibleMarker ([illegible])
-- **Counting:** countUncertainMarkers, countIllegibleMarkers
-- **Rendering:** applyMarkers (returns styled HTML), stripMarkers
-- **Confidence:** getConfidenceClass, determineConfidence
-- **Safety:** escapeHtml, safeApplyMarkers
-
----
-
-**References:**
-- [VALIDATION](VALIDATION.md) for rule implementation
-- [ARCHITECTURE](ARCHITECTURE.md) for storage integration
-- [data/README.md](../data/README.md) for example data
+The [public catalogue](../docs/samples/index.json) identifies the synthetic ledger and its licence. The [historical catalogue](../data/historical-samples.json) records earlier examples with gaps in their reuse terms. See the [development data](../data/README.md) for the distinction between transcribed pages, empty PAGE skeletons and image-only material.

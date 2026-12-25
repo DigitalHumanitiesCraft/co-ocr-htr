@@ -10,14 +10,16 @@ Use Node.js 22 and start in the repository root. Stop any local server using por
 cd docs
 npm ci
 npm run lint
+npm run typecheck
 npx vitest run
 npx playwright install --only-shell chromium
 npm run test:e2e
+node scripts/check-offline.js
 ```
 
 On Linux hosts missing browser libraries, the [CI workflow](.github/workflows/ci.yml) includes the Playwright system dependency installation. For a manual check, run `npm run serve` in `docs/` and follow the [correction exercise](README.md#try-a-correction-without-a-key).
 
-The tests need no provider credentials. Import `test` and `expect` from [fixtures.js](docs/tests/e2e/fixtures.js) in browser tests and mock provider responses. Update the network blocks there when adding an endpoint. See [Testing](knowledge/TESTING.md) for the scope of each suite.
+The tests need no provider credentials. Import `test` and `expect` from [fixtures.js](docs/tests/e2e/fixtures.js) in browser tests and mock provider responses. The fixture allows the exact test origin. Intercept simulated responses explicitly in the test. See [Testing](knowledge/TESTING.md) for the scope of each suite.
 
 ## Prepare a pull request
 

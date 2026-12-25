@@ -13,9 +13,17 @@ Chronological record of design decisions, problem analyses, and architectural ch
 
 ## Open
 
-Maintenance covers the keyless correction workflow. The optional JavaScript type check still reports pre-existing diagnostics in application code and tests. The original catalogue documents gaps in reuse terms for historical samples. Keep those files out of reader builds.
+Maintenance covers correction and export without provider credentials. Keep historical samples out of reader builds while their reuse terms remain undocumented. The [maintenance notes](IMPROVEMENTS.md) distinguish those questions from optional research and the operational limits of the editor.
 
-The [test review](TESTING.md) documents reproducible gaps in line identity, edit preservation, project isolation, review failure handling and offline delivery. The [maintenance plan](IMPROVEMENTS.md) groups the proposed regression checks.
+## 2026-12-25 | Correction and reuse
+
+The follow-up to the [test review](#2026-12-25--test-review) replaced assertions on mocked behaviour with checks of saved readings and downloaded files. The [test guide](TESTING.md) identifies which boundary each check covers.
+
+- PAGE import keeps the source image metadata without a loaded image. Equal-length edits retain line positions. Legacy and nested reading orders reject duplicate sibling indices. ZIP manifests identify files by original page number.
+- A session write checks the project and revision in the same transaction. The editor preserves a rejected draft for export. The earlier decision against automatically copying conflicting projects remains in force. Ambiguous suggestions require manual correction and batch recognition asks before replacing readings.
+- Failed reviews are distinguished from uncertain readings. Cancellation stops further provider calls. The description prompt, translation fallback, separator, credential controls and IIIF retry have direct regression checks.
+- Historical examples now live under `data/`. Tests read the original Wecker XML there. Only the synthetic ledger remains in the web catalogue. The Pages workflow exercises the built site offline and checks application and test types.
+- Project notes were compared with local implementation, test files and development history. The February model comparison remains a historical record. The review did not re-evaluate external studies, provider availability or permissions for the historical material.
 
 ## 2026-12-25 | Test review
 
@@ -1371,7 +1379,7 @@ The Playwright specs joined the CI workflow, with a small Node server in place o
 
 A review of the previous corrections led to three changes, each with a check that failed with its fault planted.
 
-- Names in the ZIP kept characters that Windows refuses, and "fol.1r" still lost its folio. The [naming rule](DATA-SCHEMA.md#page-text-regions) now also covers the archive, its folder and single exports.
+- Names in the ZIP kept characters that Windows refuses, and "fol.1r" still lost its folio. The [naming rule](DATA-SCHEMA.md#export-formats) now also covers the archive, its folder and single exports.
 - A failed save stopped the ZIP export. The export now uses the state in memory and warns that the project was not saved.
 - After a page change the editor showed the structured view but still worked as normalized, so typed indentation was not stored. Every new page now starts in the structured view.
 
