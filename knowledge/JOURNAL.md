@@ -15,6 +15,10 @@ Chronological record of design decisions, problem analyses, and architectural ch
 
 See the [maintenance notes](IMPROVEMENTS.md) for the limits of browser storage, line assignment and downstream interoperability. The correction workflow and its regression checks require no provider account.
 
+## 2026-12-25 | Browser coverage
+
+The [test suite](TESTING.md) exercises the same editor scenarios and cached demo in Chromium, Firefox and WebKit. An immediate reload after a download in Firefox could show an empty project summary. A single-page export now flushes any pending automatic save before triggering the download. The browser test checks the restored correction. WebKit could close a tab after `beforeunload` without firing `pagehide`. Either event now flushes a pending save once. A separate line-number check uses a visible character because Firefox measures an empty text area differently.
+
 ## 2026-12-25 | Module boundaries and export fidelity
 
 The [architecture](ARCHITECTURE.md) separates project and model dialogs, provider transport, stream parsing and page state. Upload and the demo use the same PAGE import. The [data schema](DATA-SCHEMA.md) describes how single downloads and ZIP entries share serialization. Edited lines lose obsolete confidence values. Custom prompts in JSON and Markdown require explicit metadata selection. TEI and ZIP identify the application with the version in the package manifest.

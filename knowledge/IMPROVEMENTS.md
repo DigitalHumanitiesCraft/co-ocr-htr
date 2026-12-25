@@ -6,7 +6,7 @@ The maintenance scope is correction and export without credentials. Live provide
 
 - The [test guide](TESTING.md) describes the checked workflows. Compare line assignments with the page image after rearranging or inserting repeated text. Test representative exports with the intended downstream software before relying on its interpretation.
 - Concurrent drafts are never merged. Use one editing tab per project and keep downloads independently of browser storage. Simultaneous interruptions and exhausted storage can prevent recovery.
-- Browser checks run in Chromium. Other browser engines, real IIIF collections and a comprehensive accessibility assessment require separate evidence.
+- Browser checks run in Playwright’s Chromium, Firefox and WebKit. Safari on Apple devices, real IIIF collections and accessibility beyond the tested controls require separate checks.
 
 ## Historical samples
 

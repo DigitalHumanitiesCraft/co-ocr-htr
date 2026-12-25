@@ -59,16 +59,18 @@ async function resume(page) {
     await page.waitForSelector('#transcriptionText');
 }
 
-test('typing directly before the tab is closed is kept', async ({ page, context }) => {
+test('typing directly before the tab is closed is kept', async ({ page: reopened }) => {
+    const popup = reopened.waitForEvent('popup');
+    const tab = await reopened.evaluateHandle(() => window.open('about:blank'));
+    const page = await popup;
     await openApp(page);
     await loadSample(page);
     await waitForSavedText(page);
     await type(page, 'LAST WORDS ');
     const closed = page.waitForEvent('close');
-    await page.close({ runBeforeUnload: true });
+    await tab.evaluate(child => child.close());
     await closed;
 
-    const reopened = await context.newPage();
     await reopened.goto('/');
     await resume(reopened);
     await expect(reopened.locator('#transcriptionText')).toHaveValue(/^LAST WORDS /);
@@ -166,7 +168,8 @@ function linePositions(page) {
         Object.assign(probe.style, { position: 'absolute', visibility: 'hidden', flex: 'none', minHeight: '0', height: '0', width: `${area.clientWidth}px`, overflow: 'hidden' });
         area.parentElement.append(probe);
         const tops = lines.map((_, i) => {
-            probe.value = [...lines.slice(0, i), ''].join('\n');
+            // Firefox counts only padding for an empty textarea. Measure one visible row at every position.
+            probe.value = [...lines.slice(0, i), 'x'].join('\n');
             return probe.scrollHeight;
         });
         probe.remove();

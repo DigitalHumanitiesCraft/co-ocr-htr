@@ -93,8 +93,11 @@ async function initApp() {
         dialogManager.showToast(t('toast.errorOccurred'), 'error');
     });
 
-    // The auto-save timer does not survive closing the tab, so write pending edits now
-    window.addEventListener('pagehide', () => appState.flushAutoSave());
+    // WebKit can close a tab after beforeunload without firing pagehide.
+    // The first event consumes the pending save, so the second is a no-op.
+    for (const event of ['beforeunload', 'pagehide']) {
+        window.addEventListener(event, () => appState.flushAutoSave());
+    }
 
     // Toast event handler - allows modules to show toasts without importing dialogManager
     appState.addEventListener('toastRequested', (event) => {
@@ -115,6 +118,9 @@ async function initApp() {
                     saveError ? 'warning' : 'success'
                 );
             } else {
+                // A download can be followed by an immediate reload. Start the pending
+                // save now, without blocking the download if browser storage fails.
+                appState.flushAutoSave();
                 const { filename } = exportService.exportAndDownload(format, options);
                 dialogManager.showToast(t('toast.exportedAs', { filename }), 'success');
                 if (format === 'xml' || format === 'pagexml') warnMissingGeometry();
@@ -128,6 +134,7 @@ async function initApp() {
 
     // Initialize samples menu
     await initSamplesMenu();
+    setDisabled('btnUpload', false);
 
     // Initialize guided workflow features
     initGuidedWorkflow();

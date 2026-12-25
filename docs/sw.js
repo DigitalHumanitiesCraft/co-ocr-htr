@@ -5,7 +5,7 @@
 
 // Bumping the version makes browsers install this worker and drop the old cache.
 const CACHE_PREFIX = 'coocr:' + self.registration.scope + ':';
-const CACHE_VERSION = CACHE_PREFIX + 'v17';
+const CACHE_VERSION = CACHE_PREFIX + 'v18';
 
 // Static assets to cache on install
 const STATIC_ASSETS = [

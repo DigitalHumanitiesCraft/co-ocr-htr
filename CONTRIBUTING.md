@@ -12,7 +12,7 @@ npm ci
 npm run lint
 npm run typecheck
 npx vitest run
-npx playwright install --only-shell chromium
+npx playwright install --only-shell chromium firefox webkit
 npm run test:e2e
 node scripts/check-offline.js
 ```

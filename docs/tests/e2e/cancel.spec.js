@@ -36,7 +36,8 @@ test('cancel stops a hanging transcription', async ({ page }) => {
     const cancel = page.locator('#cancelTranscription');
     await expect(cancel).toBeVisible();
     await cancel.click();
-    expect((await failed).failure().errorText).toBe('net::ERR_ABORTED');
+    // The pending route never responds. Only cancellation can finish it here.
+    expect((await failed).failure().errorText).toMatch(/^(net::ERR_ABORTED|NS_BINDING_ABORTED|Load request cancelled)$/);
 
     await expect(page.locator('.toast-info .toast-message').last()).toBeVisible();
     await expect(page.locator('#editorLoadingOverlay')).toBeHidden();

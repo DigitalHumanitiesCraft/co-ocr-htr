@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { test, expect } from './fixtures.js';
+import { test, expect, blockedRequests } from './fixtures.js';
 
 test('config.local.js is not served to the page under test', async ({ page }) => {
     const requests = [];
@@ -16,8 +16,9 @@ test('the fixture intercepts requests outside the application origin', async ({ 
     for (const url of ['https://custom-provider.invalid/review', 'http://localhost:11434/api/tags']) {
         const failed = page.waitForEvent('requestfailed', request => request.url() === url);
         await page.evaluate(url => fetch(url).catch(() => undefined), url);
-        // A DNS or CORS failure would also reject fetch, but with a different error.
-        expect((await failed).failure().errorText).toMatch(/^net::ERR_BLOCKED_BY_CLIENT\b/);
+        // DNS and CORS errors also reject fetch. Verify the fixture made the decision.
+        await failed;
+        expect(blockedRequests(page.context()).has(url)).toBe(true);
     }
 });
 
@@ -43,6 +44,8 @@ test('a first visit supports correction and download without a provider', async 
     await expect(status).toBeVisible();
     await expect(status).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(page.locator('.session-info')).toContainText('ledger.png');
+    await page.locator('.confirm-dialog [data-action="confirm"]').click();
+    await expect(text).toHaveValue(/^SEED LEDGER/);
     expect(external).toEqual([]);
 });
 

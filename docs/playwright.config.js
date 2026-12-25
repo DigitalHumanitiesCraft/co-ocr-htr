@@ -16,10 +16,9 @@ export default defineConfig({
         serviceWorkers: 'block',
     },
     projects: [
-        {
-            name: 'chromium',
-            use: { browserName: 'chromium' },
-        },
+        { name: 'chromium', use: { browserName: 'chromium' } },
+        { name: 'firefox', use: { browserName: 'firefox' } },
+        { name: 'webkit', use: { browserName: 'webkit' } },
     ],
     webServer: {
         command: 'node scripts/serve.js 3210',
