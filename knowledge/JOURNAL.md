@@ -15,6 +15,17 @@ Chronological record of design decisions, problem analyses, and architectural ch
 
 Maintenance covers the keyless correction workflow. The optional JavaScript type check still reports pre-existing diagnostics in application code and tests. The original catalogue documents gaps in reuse terms for historical samples. Keep those files out of reader builds.
 
+The [test review](TESTING.md) documents reproducible gaps in line identity, edit preservation, project isolation, review failure handling and offline delivery. The [maintenance plan](IMPROVEMENTS.md) groups the proposed regression checks.
+
+## 2026-12-25 | Test review
+
+Reviewed revision `9163bf1` using an isolated copy and simulated providers. Only project knowledge changed. The experiments below were temporary. They test selected failure modes and give no overall mutation score.
+
+- Redirected the PAGE-XML menu to the image chooser and removed `ledger.xml` from the worker's precache list in the same run. All 674 Vitest tests and 52 Chromium tests passed. A temporary browser assertion on the file chooser failed with image MIME types and passed after restoration.
+- Removed the description prompt write, English fallback lookup and separator value update together. All 64 tests in the description, i18n, i18n DOM and validation resize files passed. This run covered only those files.
+- Reimported unchanged exports of the ledger and six historical Wecker XML files with matching image metadata. The ordered line comparison passed in all seven cases. Replacing the first reading with the second changed line identities in all seven. Historical files remained local to the checks.
+- Exercised suggestion relocation, batch overwrite, completed stale saves, legacy session restoration, malformed review responses and cancellation in isolation. [Testing strategy](TESTING.md) records the observed outcomes and distinguishes them from proposed checks. These experiments establish possible behaviours without measuring how often readers encounter them.
+
 ## 2026-12-25 | Keyless correction and distribution
 
 The welcome dialog and the upload menu share the same demo loader. A synthetic ledger with two transcription errors lets readers compare a page, correct it and check the download. The server, container and Pages configuration exclude historical scans and development files. The service worker limits offline storage to its own assets.

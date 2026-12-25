@@ -291,6 +291,8 @@ This creates bidirectional synchronization between all three panels.
 | LocalStorage | Synchronous | Settings, prompt fallbacks, active project ID, copy of a session closed with unsaved edits | ~5MB |
 | IndexedDB | Asynchronous | Projects, sessions, images, optional API keys | Browser quota |
 
+Session writes update the project summary and session together in one IndexedDB transaction. If the page closes during a save, a localStorage copy can survive. On recovery, `loadSession` compares that copy with the stored revision. The check applies only to recovery. An older tab can still commit over a newer session, and a late write after project deletion can create an orphan session. See [storage counterexamples](TESTING.md#storage-and-project-boundaries).
+
 ## Data Flows
 
 ### Upload → Transcription
@@ -301,6 +303,8 @@ Image Upload → Base64 Encode → LLM Request → Parse Response
                                                     v
     Export ← Corrections ← Expert Review ← Validation
 ```
+
+In [batch transcription](../docs/js/components/transcription.js), selecting all pages bypasses the single-page overwrite confirmation. Every successful result replaces the corresponding stored reading. Export corrections before rerunning recognition. The [test review](TESTING.md#correction-and-validation) describes the missing protection.
 
 ### Text-Image Synchronization (Triple Linking)
 

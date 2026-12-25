@@ -31,7 +31,7 @@ knowledge/
     └── JOURNAL-full-2026-02-05.md ← Unabridged journal as of 2026-02-05
 ```
 
-`knowledge/` is the only place to edit. `docs/` holds no copy of it, which `docs/tests/publication.test.js` checks, so the Pages build contains no knowledge documents. Readers reach the folder in the repository on GitHub, which the about page links.
+Edit project knowledge in this directory. The [source check](../docs/tests/publication.test.js) scans Markdown under the web root. The [deployment check](../tools/check-deployment.mjs) inspects the generated site. The about page links to this directory on GitHub.
 
 ## Document Matrix
 
@@ -49,7 +49,7 @@ knowledge/
 | [IMPLEMENTATION-PLAN](IMPLEMENTATION-PLAN.md) | Which roadmap phases were built? | Development | ARCHITECTURE |
 | [JOURNAL](JOURNAL.md) | What was done, and what is open? | Everyone | - |
 | [SECURITY](SECURITY.md) | How is it secured? | Everyone | ARCHITECTURE |
-| [TESTING](TESTING.md) | How is it tested? | Development | ARCHITECTURE |
+| [TESTING](TESTING.md) | Which failures do the tests detect and which did the [review](JOURNAL.md#2026-12-25--test-review) reproduce? | Development | ARCHITECTURE |
 
 
 ## Core Concepts (Quick Reference)

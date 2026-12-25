@@ -1,7 +1,7 @@
 ---
 type: knowledge
 created: 2026-01-16
-updated: 2026-02-03
+updated: 2026-12-25
 tags: [coocr-htr, validation, llm-review, navigation]
 status: complete
 version: 2.1
@@ -103,17 +103,19 @@ Advanced users can provide their own validation prompt via the "Use custom promp
 
 ## Confidence Categories
 
-No numeric values (see [METHODOLOGY](METHODOLOGY.md): LLM Bias).
+The review parser normalizes an LLM response to the labels below. They express a judgement about a proposed reading. No calibration against a reference corpus follows from the label. PAGE import uses a [separate mapping](DATA-SCHEMA.md#coordinate-conversion) of the source confidence.
+
+A thrown request error produces a null confidence and an error. An unreadable reply takes a different path. The parser returns `parseError: true` and `uncertain`. The validation engine drops the flag and the interface can report completion. Treat that result as a failed review. See [counterexamples and proposed checks](TESTING.md#correction-and-validation).
 
 | Category | Label | UI Color | Meaning |
 |----------|-------|----------|---------|
-| `certain` | High Confidence | Green | High agreement |
+| `confident` | High Confidence | Green | Provider reports high confidence |
 | `likely` | Medium Confidence | Orange | Expert should review |
 | `uncertain` | Low Confidence | Red | Likely incorrect |
 
 ## ValidationResult Format
 
-Each validation result contains:
+The engine returns rule results, an optional LLM review, a summary and a timestamp. The following fields describe individual rule results.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -202,7 +204,7 @@ User clicks "Validate" button
        │
        ▼
 ┌──────────────┐
-│ LLMValidator │ (async, if API key configured)
+│ LLMValidator │ (when selected and available)
 └──────┬───────┘
        │
        ▼

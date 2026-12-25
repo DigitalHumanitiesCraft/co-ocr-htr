@@ -1,7 +1,7 @@
 ---
 type: knowledge
 created: 2026-01-16
-updated: 2026-12-21
+updated: 2026-12-25
 tags: [coocr-htr, data-schema, page-xml, utilities]
 status: complete
 ---
@@ -83,7 +83,7 @@ Test a page with a heading and a paragraph. Correct the paragraph, switch pages,
 
 Each index belongs to the ordered group that contains it. For example, an unordered group can contain two ordered groups whose numbering both starts at zero. The editor keeps the nested group structure, group IDs and references separately from the sequence of text lines. A page saved with an earlier version may hold only a flat list of references. Its export can recover that list, but the original file is needed to reconstruct any lost groups.
 
-PAGE export stops when a reference points outside the exported text regions, a group contains duplicate indices, or the tree contains unsupported metadata. This applies to each page in a ZIP. File names in the ZIP come from the page name or IIIF label. Characters and names that Windows refuses are replaced, long labels are shortened in the middle, equal names are numbered, and only an image extension is removed. Keep the original file for graphics and other non-text regions. An operator can still export corrected text separately when PAGE export is blocked.
+The tree serializer checks region references, duplicate indices within a group and unsupported metadata. The legacy flat-list path checks region references but writes duplicate integer indices unchanged. Two entries with index 0 can therefore appear in the same exported ordered group. Check older projects before reusing their reading order. File names in the ZIP come from the page name or IIIF label. Characters and names that Windows refuses are replaced, long labels are shortened in the middle, equal names are numbered, and only an image extension is removed. Keep the original file for graphics and other non-text regions. An operator can still export corrected text separately when PAGE export is blocked.
 
 ### Assigning an inserted line locally
 
@@ -246,14 +246,16 @@ PAGE-XML is the standard format from tools like Transkribus and PyLaia. The pars
 |------------------|-----------------|------------|
 | TextLine/Coords@points | bounds | Polygon to bounding box (min/max) |
 | TextLine/TextEquiv/Unicode | text | Direct copy |
-| TranskribusMetadata@status | confidence | FINAL→certain, IN_PROGRESS→likely, NEW→uncertain |
+| TextLine/TextEquiv@conf | conf, confidence | The parser treats values above 1 as percentages. At least 0.9 maps to certain and at least 0.7 to likely. Lower values map to uncertain. Absent or unparseable values yield likely. |
 | ReadingOrder | readingOrder | Ordered and unordered groups with local indices and references to text regions |
 
 ### Coordinate Conversion
 
-PAGE-XML uses polygon coordinates (four corner points). These are converted to bounding boxes by calculating min/max X and Y values. The conversion is implemented in the page-xml parser.
+The [parser](../docs/js/services/parsers/page-xml.js) derives viewer boxes from the extrema of each polygon. The [exporter](../docs/js/services/export.js) takes the image name and dimensions from the open document and image state. Importing PAGE XML alone can therefore produce an export with image name `unknown` and dimensions 0 by 0 even when the XML includes the correct values. Load the matching image first. A name mismatch triggers a warning but the import still replaces the current transcription.
 
-Each segment also keeps the original polygon, baseline and line id, and the PAGE-XML export writes them back unchanged. When an edit changes the number of lines, the new text is aligned with the previous version by a line diff ([lineAlign.js](../docs/js/utils/lineAlign.js)). Unchanged and in-place corrected lines keep their geometry, while lines in a region where lines were inserted or deleted lose it, so geometry never moves onto a different line. The export writes no `Coords` for a line without geometry instead of estimating a position, which means such a file does not validate against the PAGE schema, where `TextLine/Coords` is required.
+During editing, [line alignment](../docs/js/utils/lineAlign.js) anchors identical text using a longest common subsequence. It pairs equal-length gaps by position. New lines in unequal gaps receive no source geometry. Export omits `Coords` for these lines. Keep the original file and check downstream schema requirements.
+
+Repeated readings can move geometry even when the line count stays constant. On the first Wecker sample, replacing only the first line with the second line's text gives the first line the second line's ID and polygon. The second line loses both. A text match cannot establish line identity. Compare ordered IDs, polygons, baselines and regions against the source before reusing a corrected layout. The [test review](TESTING.md#source-fidelity) distinguishes this case from assigning an inserted line to another block.
 
 ---
 
@@ -270,7 +272,7 @@ Available in `data/`:
 
 See [data/README.md](../data/README.md) for details.
 
-The demo samples served from `docs/samples/` are listed in `docs/samples/index.json`. Each entry carries `source` (what the repository can show about the origin), `sourceEvidence` (the files and commits that show it) and `rights` (the terms of use). The loader ignores the three fields. `rights` stays at "Not documented in the repository" until the operator supplies the terms, see [IMPROVEMENTS](IMPROVEMENTS.md).
+The public [sample catalogue](../docs/samples/index.json) identifies the synthetic ledger, how it was produced and its licence. The [historical catalogue](../data/historical-samples.json) records the earlier samples and gaps in their reuse terms. The loader does not enforce rights. The [distribution checks](TESTING.md#distribution-and-offline-use) concern the published site.
 
 ---
 

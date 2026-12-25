@@ -4,6 +4,8 @@ Status: Implemented (feature-flagged, `FEATURE_FLAGS.postprocessPipelineV1`)
 Date: 2026-02-11
 Implementation: All 22 tickets (PPV1-001 through PPV1-403) completed
 
+The implementation checklist records the original development work. The current [feature flag](../docs/js/utils/constants.js) disables the staged pipeline by default. The [test review](TESTING.md#correction-and-validation) identifies a cancellation failure in the optional path and distinguishes injected issue data from a complete workflow.
+
 ## 1. Goal and Scope
 
 This document defines an executable plan for improving HTR output quality through a staged workflow:
@@ -217,7 +219,7 @@ Not allowed:
 
 ## 7. Execution and Fallback Logic
 
-Default execution order:
+Execution order when the pipeline is enabled and no custom prompt overrides it:
 1. Stage 1 always
 2. Stage 2 optional toggle (default on)
 3. Stage 3 optional toggle (default on)
@@ -228,6 +230,8 @@ Fallback behavior:
 - If both fail: keep current single-call LLM Review path
 
 No hard failure should block editor or export.
+
+An already aborted signal currently leads both stages to report failure. The validation engine then invokes the single-call review without the signal. A proposed acceptance check requires zero provider calls after cancellation, including fallback calls. The per-stage tests do not establish that property.
 
 ## 8. Operational Guardrails
 
@@ -422,7 +426,7 @@ Risk: conflicting stage suggestions
 
 ### Rollout Sequence
 
-1. **Internal testing**: Enable flag in `config.local.js`, test with audit corpus
+1. **Internal testing**: In an isolated test copy, enable `FEATURE_FLAGS.postprocessPipelineV1` in `docs/js/utils/constants.js`. Simulate the provider before exercising the pipeline.
 2. **Limited pilot**: Enable flag in production, announce to 2-3 test users
 3. **Monitor**: Track acceptance rate, correction precision, processing time
 4. **Full release**: Set `postprocessPipelineV1: true` in `constants.js` after quality threshold met

@@ -2,6 +2,15 @@
 
 The maintenance scope is correction and export without credentials. Live provider evaluation and a comparative recognition study are separate research tasks. No provider account is required for the regression suite.
 
+## Regression work
+
+The [test review](TESTING.md) gives the reproduction steps and separates temporary probes from committed tests. Pair each correction with a check that fails on the reviewed implementation.
+
+- Preserve [line identity and source metadata](TESTING.md#source-fidelity) across correction and PAGE export. Check the delivered file.
+- Protect [edits and project boundaries](TESTING.md#storage-and-project-boundaries) across completed saves, deletion and project switches. Check ambiguity and batch overwrite before changing text.
+- Distinguish [failed or cancelled review](TESTING.md#correction-and-validation) from completed review with uncertain readings. Simulate all provider interactions.
+- Exercise [upload and offline use](TESTING.md#distribution-and-offline-use) on the built site. Replace [weak assertions](TESTING.md#assertions-to-replace) where the existing test passes without the relevant operation.
+
 ## Historical samples
 
 The public demo uses a synthetic ledger. The original catalogue is preserved in `data/historical-samples.json`. Its image paths are relative to docs/samples/. The historical files remain in the repository for provenance and are excluded from the site. The following notes describe the missing terms.

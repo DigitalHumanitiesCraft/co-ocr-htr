@@ -29,7 +29,7 @@ coOCR/HTR is a **purely client-side web application** without a backend. This ar
 |--------|--------|-----------|
 | Browser Memory | Used (default) | Immediate runtime usage without disk persistence |
 | IndexedDB (`apiKeys`) | Optional | Used only when user explicitly enables key persistence |
-| localStorage | Not used for API keys | Used only for non-sensitive settings, prompt fallbacks and, after a page closed with unsaved edits, a copy of the session data until the project is opened again |
+| localStorage | Not used for API keys | Settings, prompt fallbacks and recovery copies can include sensitive text. See [session recovery](TESTING.md#storage-and-project-boundaries). |
 | sessionStorage | Not used | Similar risk profile, no benefit over current model |
 | Cookies | Not used | Would send keys to server |
 
@@ -105,15 +105,7 @@ Anthropic is the only provider that blocks browser requests by default and requi
 
 ### Document Data
 
-```
-Local File -> Browser Memory -> LLM API -> Response -> Browser Memory
-     |                                                      |
-     +--------- Optional local persistence (IndexedDB) -----+
-```
-
-- Documents are **not** sent to coOCR/HTR servers
-- Documents go **directly** to the chosen LLM provider
-- Sessions/images can be persisted locally in IndexedDB for project resume
+Local correction and export work without a provider. The browser can retain project data in IndexedDB and unsaved session data in localStorage. When a provider is used, the browser sends the relevant data directly to the configured endpoint. The [first-visit test](../docs/tests/e2e/safety-net.spec.js) checks the demo workflow. Its [network checks](TESTING.md#distribution-and-offline-use) have a narrower scope than all possible provider configurations.
 
 ### What Is Sent to LLM Provider
 
@@ -124,7 +116,7 @@ Local File -> Browser Memory -> LLM API -> Response -> Browser Memory
 | Context metadata | Better results |
 | Custom validation prompt | User-defined validation |
 
-**Not sent:** Filenames, local paths, user identity
+Images, transcription text and prompts can themselves contain identifying information. Review the content before sending it.
 
 ## XSS Prevention
 
